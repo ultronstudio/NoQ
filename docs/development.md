@@ -57,3 +57,31 @@ Pokud server neběží nebo je síť nedostupná, prohlížeč může stále zob
 právě probíhajícího WebSocket připojení. PWA a offline stránka fungují samostatně.
 
 Podklady: https://laravel.com/docs/13.x/reverb
+
+## První spuštění bez SSH
+
+Před nasazením připravte databázi pomocí migrací. U SQLite lze migrace
+provést lokálně a nahrát prázdnou migrovanou databázi mimo veřejný adresář.
+Nepoužívejte demonstrační seeder na veřejném serveru.
+
+V neveřejném serverovém `.env` nastavte:
+
+```dotenv
+NOQ_FIRST_SETUP_EMAIL=
+NOQ_FIRST_SETUP_TOKEN=
+```
+
+Vyplňte povolený e-mail a náhodný instalační klíč (nejméně 32 znaků;
+doporučeno 64 hex znaků z kryptografického generátoru, například
+`php -r "echo bin2hex(random_bytes(32));"` spuštěné lokálně).
+Neukládejte skutečné hodnoty do Gitu ani do veřejné dokumentace.
+Při změně konfigurace nesmí být na serveru zastaralá cache konfigurace.
+Použijte HTTPS a document root směřující výhradně do `public/`.
+
+Otevřete `/first-setup`, vyplňte povolený e-mail, klíč, jméno a heslo.
+Po úspěšném vytvoření superadministrátora je instalace trvale uzavřena
+v tabulce `installation_state`; další GET i POST vracejí 404.
+Odstranění účtu ani změna konfigurace instalaci znovu neotevírá.
+Stejně ji uzavírá přidělení superadministrátorských práv pomocí CLI.
+Instalační klíč lze následně z prostředí odstranit. Běžná registrace
+zůstává vypnutá. Stránka neprovádí databázové migrace.

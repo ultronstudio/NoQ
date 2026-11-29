@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Grants or revokes the super admin flag. There is no self-service UI for
@@ -39,8 +40,17 @@ class ManageSuperAdmin extends Command
         // Set directly rather than update(): is_super_admin is deliberately
         // excluded from $fillable so it can never be mass-assigned from a
         // request elsewhere in the app.
-        $user->is_super_admin = ! $revoke;
-        $user->save();
+        DB::transaction(function () use ($user, $revoke): void {
+            if (! $revoke) {
+                DB::table('installation_state')
+                    ->where('id', 1)
+                    ->whereNull('completed_at')
+                    ->update(['completed_at' => now()]);
+            }
+
+            $user->is_super_admin = ! $revoke;
+            $user->save();
+        }, 3);
 
         $this->info($revoke
             ? "Uživateli {$user->name} ({$user->email}) byla odebrána role super admina."
