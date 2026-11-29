@@ -5,6 +5,8 @@
 @section('content')
     <div class="home-page">
         <div class="container">
+            <x-installation-notice />
+
             <section class="home-intro">
                 <h1>{{ config('metadata.name') }}</h1>
 
