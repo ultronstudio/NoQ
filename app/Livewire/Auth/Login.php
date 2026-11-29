@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Auth;
 
+use App\Support\InstallationState;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
@@ -18,8 +19,20 @@ class Login extends Component
 
     public bool $remember = false;
 
+    public function mount(): void
+    {
+        $this->ensureInstalled();
+    }
+
+    public function hydrate(): void
+    {
+        $this->ensureInstalled();
+    }
+
     public function login(): RedirectResponse
     {
+        $this->ensureInstalled();
+
         $this->email = mb_strtolower(trim($this->email));
 
         $this->validate([
@@ -53,6 +66,11 @@ class Login extends Component
         request()->session()->regenerate();
 
         return redirect()->intended(route('dashboard'));
+    }
+
+    private function ensureInstalled(): void
+    {
+        abort_unless(app(InstallationState::class)->isCompleted(), 503, 'Nastavení aplikace zatím nebylo dokončeno.');
     }
 
     public function render(): View

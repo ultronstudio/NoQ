@@ -88,5 +88,6 @@ zůstává vypnutá. Formulář používá Livewire 4; stránka neprovádí data
 
 Dokud instalace není dokončena, úvodní a přihlašovací stránka zobrazují
 neutrální upozornění pro návštěvníky bez instalačního odkazu nebo údajů.
-Po dokončení se upozornění automaticky přestane zobrazovat. Běžné přihlášení
-existujících účtů zůstává dostupné.
+Přihlašovací formulář se před dokončením nezobrazuje a server odmítá
+přímé přihlašovací požadavky (HTTP 503). Po dokončení upozornění zmizí
+a přihlašování je dostupné.
