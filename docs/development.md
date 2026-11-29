@@ -85,3 +85,8 @@ Odstranění účtu ani změna konfigurace instalaci znovu neotevírá.
 Stejně ji uzavírá přidělení superadministrátorských práv pomocí CLI.
 Instalační klíč lze následně z prostředí odstranit. Běžná registrace
 zůstává vypnutá. Formulář používá Livewire 4; stránka neprovádí databázové migrace.
+
+Dokud instalace není dokončena, úvodní a přihlašovací stránka zobrazují
+neutrální upozornění pro návštěvníky bez instalačního odkazu nebo údajů.
+Po dokončení se upozornění automaticky přestane zobrazovat. Běžné přihlášení
+existujících účtů zůstává dostupné.

@@ -13,5 +13,6 @@
 @endsection
 
 @section('content')
+    <x-installation-notice />
     <livewire:auth.login />
 @endsection
