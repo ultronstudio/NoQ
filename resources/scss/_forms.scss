@@ -1,1 +1,5 @@
 @use "forms/form-check";
+
+.setup-token-field {
+    -webkit-text-security: disc;
+}

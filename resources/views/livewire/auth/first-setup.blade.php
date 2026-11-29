@@ -25,8 +25,9 @@
 
         <div class="mb-3">
             <label for="setup_token" class="form-label">Instalační klíč</label>
-            <input id="setup_token" wire:model="setupToken" type="password"
-                class="form-control form-control-lg @error('setupToken') is-invalid @enderror" autocomplete="off" required>
+            <input id="setup_token" name="installation_key" wire:model="setupToken" type="text"
+                class="form-control form-control-lg setup-token-field @error('setupToken') is-invalid @enderror"
+                autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required>
             @error('setupToken')
                 <div class="invalid-feedback">{{ $message }}</div>
             @enderror
