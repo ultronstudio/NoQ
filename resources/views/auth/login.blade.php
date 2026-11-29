@@ -13,6 +13,9 @@
 @endsection
 
 @section('content')
-    <x-installation-notice />
-    <livewire:auth.login />
+    @if (app(\App\Support\InstallationState::class)->isCompleted())
+        <livewire:auth.login />
+    @else
+        <x-installation-notice />
+    @endif
 @endsection

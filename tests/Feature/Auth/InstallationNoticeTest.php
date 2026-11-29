@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Livewire\Auth\Login;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class InstallationNoticeTest extends TestCase
@@ -39,7 +41,7 @@ class InstallationNoticeTest extends TestCase
         ]);
 
         $this->get(route('home'))->assertSeeText(self::NOTICE);
-        $this->get(route('login'))->assertSeeText(self::NOTICE);
+        $this->get(route('login'))->assertSeeText(self::NOTICE)->assertDontSeeLivewire(Login::class);
     }
 
     public function test_completed_installation_hides_the_notice_even_without_users(): void
@@ -47,7 +49,7 @@ class InstallationNoticeTest extends TestCase
         DB::table('installation_state')->where('id', 1)->update(['completed_at' => now()]);
 
         $this->get(route('home'))->assertOk()->assertDontSeeText(self::NOTICE);
-        $this->get(route('login'))->assertOk()->assertDontSeeText(self::NOTICE);
+        $this->get(route('login'))->assertOk()->assertDontSeeText(self::NOTICE)->assertSeeLivewire(Login::class);
     }
 
     public function test_existing_super_admin_hides_the_notice(): void
@@ -55,6 +57,50 @@ class InstallationNoticeTest extends TestCase
         User::factory()->create(['is_super_admin' => true]);
 
         $this->get(route('home'))->assertOk()->assertDontSeeText(self::NOTICE);
-        $this->get(route('login'))->assertOk()->assertDontSeeText(self::NOTICE);
+        $this->get(route('login'))->assertOk()->assertDontSeeText(self::NOTICE)->assertSeeLivewire(Login::class);
+    }
+
+    public function test_login_is_not_rendered_or_accepted_before_setup(): void
+    {
+        $user = User::factory()->create();
+
+        $this->get(route('login'))->assertOk()->assertDontSeeLivewire(Login::class);
+        $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertStatus(503);
+
+        Livewire::test(Login::class)->assertStatus(503);
+        $this->assertGuest();
+    }
+
+    public function test_stale_livewire_login_is_rejected_if_installation_is_incomplete(): void
+    {
+        DB::table('installation_state')->where('id', 1)->update(['completed_at' => now()]);
+        $user = User::factory()->create();
+
+        $login = Livewire::test(Login::class)
+            ->set('email', $user->email)
+            ->set('password', 'password');
+
+        DB::table('installation_state')->where('id', 1)->update(['completed_at' => null]);
+
+        $login->call('login')->assertStatus(503);
+        $this->assertGuest();
+    }
+
+    public function test_livewire_login_works_after_setup(): void
+    {
+        DB::table('installation_state')->where('id', 1)->update(['completed_at' => now()]);
+        $user = User::factory()->create();
+
+        Livewire::test(Login::class)
+            ->set('email', $user->email)
+            ->set('password', 'password')
+            ->call('login')
+            ->assertHasNoErrors()
+            ->assertRedirect(route('dashboard'));
+
+        $this->assertAuthenticatedAs($user);
     }
 }
