@@ -15,6 +15,9 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    'first_setup_email' => env('NOQ_FIRST_SETUP_EMAIL', ''),
+    'first_setup_token' => env('NOQ_FIRST_SETUP_TOKEN', ''),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\FirstSetupController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PublicQueueController;
 use App\Http\Controllers\QueueController;
@@ -13,6 +14,9 @@ Route::get('/', [HomeController::class, 'index'])
 
 Route::get('/q/{virtualQueue:public_id}', [PublicQueueController::class, 'show'])
     ->name('queue.public');
+
+Route::get('/first-setup', [FirstSetupController::class, 'show'])
+    ->name('setup.show');
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])
