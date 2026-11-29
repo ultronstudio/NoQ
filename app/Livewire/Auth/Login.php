@@ -63,7 +63,7 @@ class Login extends Component
 
         RateLimiter::clear($key);
 
-        request()->session()->regenerate();
+        session()->regenerate();
 
         return redirect()->intended(route('dashboard'));
     }
