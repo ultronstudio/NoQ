@@ -48,9 +48,9 @@
     }
 
     &__info {
-        margin-top: 2.5rem;
-        padding-top: 2rem;
-        border-top: 1px solid rgba(255, 255, 255, .35);
+        p {
+            cursor: default !important;
+        }
     }
 
     &__footer {

@@ -7,7 +7,7 @@
 @endsection
 
 @section('auth-info')
-    <p>Vytvořte účet správce systému. Po dokončení již toto rozhraní nebude dostupné.</p>
+    <p>Vytvořte účet správce systému pro první použití NoQ</p>
 @endsection
 
 @section('content')

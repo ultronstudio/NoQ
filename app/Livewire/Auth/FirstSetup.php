@@ -58,10 +58,33 @@ class FirstSetup extends Component
                 ]);
             }
 
+            if (User::query()->whereRaw('LOWER(email) = ?', [$this->email])->exists()) {
+                throw ValidationException::withMessages([
+                    'email' => 'Účet s tímto e-mailem už existuje.',
+                ]);
+            }
+
             $this->validate([
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'email', 'max:255', 'unique:users,email'],
                 'password' => ['required', 'string', 'max:72', 'confirmed', Password::min(12)->letters()->mixedCase()->numbers()->symbols()],
+            ], [
+                'name.required' => 'Zadejte jméno.',
+                'name.string' => 'Jméno musí být text.',
+                'name.max' => 'Jméno může mít nejvýše :max znaků.',
+                'email.required' => 'Zadejte e-mailovou adresu.',
+                'email.email' => 'Zadejte platnou e-mailovou adresu.',
+                'email.max' => 'E-mailová adresa může mít nejvýše :max znaků.',
+                'email.unique' => 'Účet s tímto e-mailem už existuje.',
+                'password.required' => 'Zadejte heslo.',
+                'password.string' => 'Heslo musí být text.',
+                'password.max' => 'Heslo může mít nejvýše :max znaků.',
+                'password.confirmed' => 'Potvrzení hesla se neshoduje.',
+                'password.min' => 'Heslo musí mít alespoň :min znaků.',
+                'password.letters' => 'Heslo musí obsahovat alespoň jedno písmeno.',
+                'password.mixed' => 'Heslo musí obsahovat malé i velké písmeno.',
+                'password.numbers' => 'Heslo musí obsahovat alespoň jednu číslici.',
+                'password.symbols' => 'Heslo musí obsahovat alespoň jeden speciální znak.',
             ]);
 
             if (strlen($this->password) > 72) {
