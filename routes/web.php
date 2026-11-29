@@ -18,10 +18,6 @@ Route::get('/q/{virtualQueue:public_id}', [PublicQueueController::class, 'show']
 Route::get('/first-setup', [FirstSetupController::class, 'show'])
     ->name('setup.show');
 
-Route::post('/first-setup', [FirstSetupController::class, 'store'])
-    ->middleware('throttle:5,1')
-    ->name('setup.store');
-
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])
         ->name('dashboard');

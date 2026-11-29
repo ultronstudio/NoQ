@@ -80,8 +80,8 @@ Použijte HTTPS a document root směřující výhradně do `public/`.
 
 Otevřete `/first-setup`, vyplňte povolený e-mail, klíč, jméno a heslo.
 Po úspěšném vytvoření superadministrátora je instalace trvale uzavřena
-v tabulce `installation_state`; další GET i POST vracejí 404.
+v tabulce `installation_state`; další otevření stránky i pokusy o použití původní Livewire komponenty vracejí 404.
 Odstranění účtu ani změna konfigurace instalaci znovu neotevírá.
 Stejně ji uzavírá přidělení superadministrátorských práv pomocí CLI.
 Instalační klíč lze následně z prostředí odstranit. Běžná registrace
-zůstává vypnutá. Stránka neprovádí databázové migrace.
+zůstává vypnutá. Formulář používá Livewire 4; stránka neprovádí databázové migrace.
