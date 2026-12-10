@@ -2,12 +2,19 @@
 
 namespace App\Livewire\Queue;
 
+use App\Actions\Access\AssignRole;
+use App\Enums\AuditAction;
 use App\Enums\Role;
+use App\Exceptions\Queue\QueueDomainException;
+use App\Livewire\Concerns\Notifies;
+use App\Models\AuditLog;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Models\VirtualQueue;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -18,6 +25,9 @@ use Livewire\Component;
  */
 class TeamAccess extends Component
 {
+    use Notifies;
+
+    #[Locked]
     public int $virtualQueueId;
 
     public string $email = '';
@@ -34,9 +44,9 @@ class TeamAccess extends Component
         $this->role = Role::ServicePointWorker->value;
     }
 
-    public function assign(): void
+    public function assign(AssignRole $assignRole): void
     {
-        $virtualQueue = $this->virtualQueue();
+        $virtualQueue = $this->authorizedQueue();
 
         $data = $this->validate([
             'email' => ['required', 'email'],
@@ -52,7 +62,7 @@ class TeamAccess extends Component
 
         $this->authorize('create', [RoleAssignment::class, $virtualQueue, $role]);
 
-        $user = User::query()->where('email', $data['email'])->first();
+        $user = User::query()->where('email', Str::lower($data['email']))->first();
 
         if ($user === null) {
             $this->addError('email', 'Uživatel s tímto e-mailem neexistuje.');
@@ -60,75 +70,59 @@ class TeamAccess extends Component
             return;
         }
 
-        $servicePoint = null;
-
-        if ($role === Role::ServicePointWorker) {
-            $servicePoint = $this->servicePointId === null
-                ? null
-                : $virtualQueue->servicePoints()->whereKey($this->servicePointId)->first();
-
-            if ($servicePoint === null) {
-                $this->addError('servicePointId', 'Vyberte obslužné místo patřící této frontě.');
-
-                return;
-            }
-        }
-
-        $alreadyAssigned = RoleAssignment::query()
-            ->where('user_id', $user->id)
-            ->where('role', $role)
-            ->where('virtual_queue_id', $virtualQueue->id)
-            ->where('service_point_id', $servicePoint?->id)
-            ->exists();
-
-        if ($alreadyAssigned) {
-            $this->addError('email', 'Tento uživatel už tuto roli má.');
+        try {
+            $assignRole($virtualQueue, $user, $role, $this->servicePointId);
+        } catch (QueueDomainException $e) {
+            $this->addError($role === Role::ServicePointWorker && $this->servicePointId === null ? 'servicePointId' : 'email', $e->userMessage());
 
             return;
         }
 
-        RoleAssignment::create([
-            'user_id' => $user->id,
-            'role' => $role,
-            'virtual_queue_id' => $virtualQueue->id,
-            'service_point_id' => $servicePoint?->id,
-        ]);
-
         $this->reset(['email', 'servicePointId']);
 
-        $this->dispatch('toast', variant: 'success', message: "Role byla přiřazena uživateli {$user->name}.");
+        $this->notifySuccess("Role byla přiřazena uživateli {$user->name}.");
     }
 
-    public function revoke(int $roleAssignmentId): void
+    public function revoke(int $roleAssignmentId, string $reason = ''): void
     {
-        $assignment = RoleAssignment::query()->whereKey($roleAssignmentId)->firstOrFail();
+        $assignment = $this->authorizedQueue()->roleAssignments()->findOrFail($roleAssignmentId);
 
         $this->authorize('delete', $assignment);
 
-        $assignment->delete();
+        if (($reason = $this->requiredReason($reason)) === null) {
+            return;
+        }
 
-        $this->dispatch('toast', variant: 'success', message: 'Přístup byl odebrán.');
+        $subject = $assignment->describe();
+        $assignment->delete();
+        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason);
+
+        $this->notifySuccess('Přístup byl odebrán.');
     }
 
-    private function virtualQueue(): VirtualQueue
+    private function authorizedQueue(): VirtualQueue
     {
-        return VirtualQueue::query()->findOrFail($this->virtualQueueId);
+        $queue = VirtualQueue::query()->findOrFail($this->virtualQueueId);
+
+        $this->authorize('update', $queue);
+
+        return $queue;
     }
 
     public function render(): View
     {
-        $virtualQueue = $this->virtualQueue();
+        $virtualQueue = $this->authorizedQueue();
 
-        $assignments = RoleAssignment::query()
-            ->where('virtual_queue_id', $virtualQueue->id)
+        $assignments = $virtualQueue->roleAssignments()
             ->with(['user', 'servicePoint'])
             ->orderBy('role')
             ->get();
 
         return view('livewire.queue.team-access', [
             'assignments' => $assignments,
-            'servicePoints' => $virtualQueue->servicePoints()->orderBy('sort_order')->orderBy('name')->get(),
+            'servicePoints' => $virtualQueue->servicePoints()->whereNull('archived_at')->orderBy('sort_order')->orderBy('name')->get(),
             'canAssignSupervisor' => auth()->user()->is_super_admin,
+            'archived' => $virtualQueue->isArchived(),
         ]);
     }
 }

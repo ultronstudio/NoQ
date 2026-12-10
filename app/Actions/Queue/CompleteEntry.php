@@ -9,7 +9,7 @@ use App\Models\QueueEntry;
 use App\Models\User;
 
 /**
- * Marks a Called entry as Completed once the visitor has been served.
+ * Marks a Serving entry as Completed once the visitor has been served.
  */
 final class CompleteEntry
 {

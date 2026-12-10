@@ -6,8 +6,10 @@ use App\Enums\QueueEntryStatus;
 use App\Enums\QueueSessionStatus;
 use App\Enums\StatusChangeActor;
 use App\Exceptions\Queue\QueueSessionStateException;
+use App\Models\QueueEntry;
 use App\Models\QueueEntryStatusChange;
 use App\Models\QueueSession;
+use App\Support\DemoGuard;
 use App\Support\Queue\TrackingToken;
 use Illuminate\Support\Facades\DB;
 
@@ -17,21 +19,47 @@ use Illuminate\Support\Facades\DB;
  * The ticket number comes from QueueSession::next_number rather than
  * MAX(number) + 1: the session row is locked for update inside the
  * transaction, so two concurrent joins are serialized and can never
- * receive the same number. The same lock makes the capacity check
- * against VirtualQueue::max_waiting (when set) race-free too.
+ * receive the same number. The same lock makes the capacity check and the
+ * idempotency check race-free.
+ *
+ * Passing the visitor's token makes the call idempotent: repeating it while
+ * the ticket is still active returns that ticket instead of a new one.
  */
 final class JoinQueue
 {
-    public function __invoke(QueueSession $session): JoinQueueResult
+    public function __invoke(QueueSession $session, ?string $rawToken = null): JoinQueueResult
     {
-        return DB::transaction(function () use ($session) {
-            $locked = QueueSession::query()->whereKey($session->getKey())->lockForUpdate()->first();
+        return DB::transaction(function () use ($session, $rawToken) {
+            $locked = QueueSession::query()->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
+
+            $token = $rawToken !== null && TrackingToken::isWellFormed($rawToken)
+                ? TrackingToken::fromRaw($rawToken)
+                : TrackingToken::generate();
+
+            while (($existing = QueueEntry::query()->where('tracking_token_hash', $token->hash)->first()) !== null) {
+                if ($existing->queue_session_id === $locked->id && ! $existing->status->isTerminal()
+                    && $locked->status !== QueueSessionStatus::Closed) {
+                    return new JoinQueueResult($existing, $token->raw, created: false);
+                }
+
+                $token = $token->successor();
+            }
+
+            $virtualQueue = $locked->virtualQueue()->with('openingHours')->firstOrFail();
+
+            if ($virtualQueue->isArchived()) {
+                throw QueueSessionStateException::archived($virtualQueue);
+            }
 
             if ($locked->status !== QueueSessionStatus::Open) {
                 throw QueueSessionStateException::notOpen($locked);
             }
 
-            $maxWaiting = $locked->virtualQueue->max_waiting;
+            if (! $virtualQueue->schedule()->isOpenAt(now())) {
+                throw QueueSessionStateException::outsideHours($virtualQueue);
+            }
+
+            $maxWaiting = $virtualQueue->max_waiting;
 
             if ($maxWaiting !== null) {
                 $waitingCount = $locked->entries()->where('status', QueueEntryStatus::Waiting)->count();
@@ -41,10 +69,10 @@ final class JoinQueue
                 }
             }
 
+            app(DemoGuard::class)->assertTicketAllowed($locked);
+
             $number = $locked->next_number;
             $locked->update(['next_number' => $number + 1]);
-
-            $token = TrackingToken::generate();
 
             $entry = $locked->entries()->create([
                 'tracking_token_hash' => $token->hash,

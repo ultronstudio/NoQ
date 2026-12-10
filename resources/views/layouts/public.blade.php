@@ -16,6 +16,8 @@
 </head>
 
 <body class="public-page">
+    <x-instance-banner />
+
     <header class="public-header" data-bs-theme="light">
         <div class="container">
             <div class="public-header__inner">

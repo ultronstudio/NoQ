@@ -17,6 +17,8 @@ Table users {
   email varchar(255) [not null, unique]
   password varchar(255) [not null]
   is_super_admin boolean [not null, default: false]
+  deactivated_at timestamp [note: 'NULL = aktivní účet.']
+  must_change_password boolean [not null, default: false]
   created_at timestamp
   updated_at timestamp
 
@@ -36,6 +38,15 @@ Table virtual_queues {
   description varchar(500)
   max_waiting int [note: 'Maximální počet současně čekajících návštěvníků.']
   archived_at timestamp
+  operation_mode varchar(16) [not null, default: 'recurring', note: 'recurring | one_time']
+  timezone varchar(64) [not null, default: 'Europe/Prague']
+  starts_at timestamp
+  ends_at timestamp
+  auto_session boolean [not null, default: false]
+  start_number int [not null, default: 1]
+  number_reset varchar(16) [not null, default: 'per_session']
+  ticket_prefix varchar(5)
+  service_strategy varchar(16) [not null, default: 'fifo']
   created_at timestamp
   updated_at timestamp
 
@@ -48,12 +59,13 @@ Table virtual_queues {
 Table queue_sessions {
   id bigint [pk, increment]
   virtual_queue_id bigint [not null]
-  opened_by_user_id bigint [not null]
+  opened_by_user_id bigint [note: 'NULL = otevřeno automaticky.']
   closed_by_user_id bigint
   status varchar(255) [not null, note: 'open | paused | closed']
   next_number int [not null, default: 1]
   opened_at timestamp [not null]
   closed_at timestamp
+  ticket_prefix varchar(5) [note: 'Prefix platný pro tento běh.']
   created_at timestamp
   updated_at timestamp
 
@@ -69,6 +81,8 @@ Table service_points {
   name varchar(80) [not null]
   sort_order smallint [not null, default: 0]
   is_active boolean [not null, default: true]
+  location varchar(120)
+  archived_at timestamp
   created_at timestamp
   updated_at timestamp
 
@@ -85,7 +99,7 @@ Table queue_entries {
   service_point_id bigint
   tracking_token_hash char(64) [not null, unique]
   number int [not null]
-  status varchar(255) [not null, note: 'waiting | called | completed | cancelled | no_show']
+  status varchar(255) [not null, note: 'waiting | called | serving | completed | cancelled | no_show']
   created_at timestamp
   updated_at timestamp
 
@@ -108,6 +122,7 @@ Table queue_entry_status_changes {
   actor varchar(255) [not null, note: 'visitor | operator | system']
   changed_by_user_id bigint
   service_point_id bigint
+  reason varchar(500)
   created_at timestamp [not null]
 
   Note: '''
@@ -136,6 +151,28 @@ Table role_assignments {
   '''
 }
 
+Table queue_opening_hours {
+  id bigint [pk, increment]
+  virtual_queue_id bigint [not null]
+  weekday tinyint [not null, note: '1 = pondělí ... 7 = neděle']
+  opens_at char(5) [not null]
+  closes_at char(5) [not null]
+
+  Indexes {
+    (virtual_queue_id, weekday) [unique]
+  }
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  user_id bigint
+  actor_name varchar(255) [not null]
+  action varchar(64) [not null]
+  subject varchar(255) [not null]
+  reason varchar(500) [not null]
+  created_at timestamp [not null]
+}
+
 // RELACE
 
 Ref: virtual_queues.user_id > users.id [delete: restrict]
@@ -143,6 +180,9 @@ Ref: virtual_queues.user_id > users.id [delete: restrict]
 Ref: queue_sessions.virtual_queue_id > virtual_queues.id [delete: cascade]
 Ref: queue_sessions.opened_by_user_id > users.id [delete: restrict]
 Ref: queue_sessions.closed_by_user_id > users.id [delete: set null]
+
+Ref: queue_opening_hours.virtual_queue_id > virtual_queues.id [delete: cascade]
+Ref: audit_logs.user_id > users.id [delete: set null]
 
 Ref: service_points.virtual_queue_id > virtual_queues.id [delete: cascade]
 

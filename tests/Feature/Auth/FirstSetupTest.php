@@ -125,7 +125,10 @@ class FirstSetupTest extends TestCase
         $user = User::factory()->create();
 
         $this->artisan('noq:super-admin', ['email' => $user->email])->assertSuccessful();
+        // The last super admin cannot be revoked, so a second one stands in while the first is.
+        $other = User::factory()->create(['is_super_admin' => true]);
         $this->artisan('noq:super-admin', ['email' => $user->email, '--revoke' => true])->assertSuccessful();
+        $other->delete();
 
         $this->get(route('setup.show'))->assertNotFound();
         Livewire::test(FirstSetup::class)->assertNotFound();

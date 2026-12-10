@@ -40,14 +40,15 @@ class ShowComponentRoleTest extends TestCase
             'service_point_id' => $servicePoint->id,
         ]);
 
-        QueueSession::factory()->for($virtualQueue)->create();
+        $session = QueueSession::factory()->for($virtualQueue)->create();
+        QueueEntry::factory()->for($session, 'session')->create();
 
         $this->actingAs($worker);
 
         Livewire::test(Show::class, ['virtualQueue' => $virtualQueue])
             ->assertOk()
             ->assertDontSee('Pozastavit')
-            ->assertDontSee('Přidat')
+            ->assertDontSee('Otevřít frontu')
             ->assertSee('Zavolat dalšího');
     }
 
@@ -85,6 +86,6 @@ class ShowComponentRoleTest extends TestCase
 
         Livewire::test(Show::class, ['virtualQueue' => $virtualQueue])
             ->assertSee('Otevřít frontu')
-            ->assertSee('Přidat');
+            ->assertSee('Obslužná místa');
     }
 }

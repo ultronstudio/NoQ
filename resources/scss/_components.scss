@@ -110,4 +110,79 @@
         color: #ffffff;
         background-color: #dc3545;
     }
+
+    &--archived {
+        color: #ffffff;
+        background-color: #6c757d;
+    }
+}
+
+.instance-banner {
+    padding: .4rem 1rem;
+    background: #212529;
+    color: #fff;
+    font-size: .8rem;
+    text-align: center;
+
+    &--demo {
+        background: #fff3cd;
+        color: #523f02;
+    }
+}
+
+.entry-status {
+    display: inline-block;
+    padding: .3rem .6rem;
+    border-radius: 5px;
+    font-size: .8rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+
+    &--waiting {
+        color: #000;
+        background-color: #00b7ef;
+    }
+
+    &--called {
+        color: #000;
+        background-color: #ffc107;
+    }
+
+    &--serving {
+        color: #000;
+        background-color: #fd7e14;
+    }
+
+    &--completed {
+        color: #fff;
+        background-color: #198754;
+    }
+
+    &--cancelled {
+        color: #fff;
+        background-color: #6c757d;
+    }
+
+    &--no_show {
+        color: #fff;
+        background-color: #dc3545;
+    }
+
+    // Marked by the system rather than by an operator.
+    &--no_show.entry-status--system {
+        background-color: #842029;
+    }
+}
+
+.reason-form {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    text-align: start;
+
+    p {
+        margin: 0;
+        text-align: center;
+    }
 }

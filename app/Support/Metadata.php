@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\Instance;
 use Illuminate\Http\Request;
 
 class Metadata
@@ -11,6 +12,11 @@ class Metadata
         return rtrim(config()->string('app.url'), '/').'/'.ltrim($path, '/');
     }
 
+    public function indexable(): bool
+    {
+        return config()->boolean('metadata.indexable') && Instance::allowsIndexing();
+    }
+
     public function isPublic(Request $request): bool
     {
         return in_array($request->route()?->getName(), config()->array('metadata.public_routes'), true);
@@ -18,7 +24,7 @@ class Metadata
 
     public function robots(Request $request): string
     {
-        return config()->boolean('metadata.indexable') && $this->isPublic($request)
+        return $this->indexable() && $this->isPublic($request)
             ? 'index, follow, max-image-preview:large'
             : 'noindex, nofollow';
     }
@@ -29,9 +35,10 @@ class Metadata
     public function page(Request $request, string $title = '', string $description = ''): array
     {
         $name = config()->string('metadata.name');
-        $title = trim(strip_tags($title));
+        // Blade sections arrive already escaped; decode so the view escapes exactly once.
+        $title = trim(html_entity_decode(strip_tags($title), ENT_QUOTES | ENT_HTML5));
         $title = $title !== '' ? $title.' | '.$name : $name;
-        $description = trim(strip_tags($description)) ?: config()->string('metadata.description');
+        $description = trim(html_entity_decode(strip_tags($description), ENT_QUOTES | ENT_HTML5)) ?: config()->string('metadata.description');
         $canonical = $this->url(trim($request->getPathInfo(), '/'));
         $public = $this->isPublic($request);
         $graph = [];

@@ -5,7 +5,7 @@
         </a>
 
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavDropdown"
-            aria-controls="navbarNavDropdown" aria-expanded="false" aria-label="Toggle navigation">
+            aria-controls="navbarNavDropdown" aria-expanded="false" aria-label="Zobrazit navigaci">
             <span class="navbar-toggler-icon"></span>
         </button>
 
@@ -19,8 +19,13 @@
                     </li>
                     @can('viewAny', \App\Models\User::class)
                         <li class="nav-item">
-                            <a href="{{ route('users.index') }}" class="nav-link {{ request()->routeIs('users.index') ? 'text-primary' : '' }}">
+                            <a href="{{ route('users.index') }}" class="nav-link {{ request()->routeIs('users.*') ? 'text-primary' : '' }}">
                                 Uživatelé
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('audit.index') }}" class="nav-link {{ request()->routeIs('audit.index') ? 'text-primary' : '' }}">
+                                Záznamy
                             </a>
                         </li>
                     @endcan
@@ -29,6 +34,10 @@
 
             <div class="ms-auto d-flex align-items-center gap-2">
                 @auth
+                    <a href="{{ route('account.password') }}" class="btn btn-link text-decoration-none">
+                        Změnit heslo
+                    </a>
+
                     <form method="POST" action="{{ route('logout') }}" class="m-0">
                         @csrf
 

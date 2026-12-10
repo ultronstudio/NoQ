@@ -9,9 +9,10 @@ use App\Models\QueueEntry;
 use App\Models\QueueSession;
 use App\Models\VirtualQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use ReflectionMethod;
+use RuntimeException;
 use Tests\TestCase;
 
 class TimeWelcomeTest extends TestCase
@@ -369,10 +370,14 @@ class TimeWelcomeTest extends TestCase
         $method = new ReflectionMethod($component, 'getTimedMessage');
         $method->setAccessible(true);
 
-        // Force the "unavailable" branch by dropping the queue_entries table
-        // mid-test and confirm the component still produces a safe message
-        // instead of throwing.
-        Schema::drop('queue_entries');
+        // Force the "unavailable" branch by making every queue_entries query
+        // fail, and confirm the component still produces a safe message instead
+        // of throwing. No DDL, so this works on MySQL and PostgreSQL too.
+        DB::connection()->beforeExecuting(function (string $query): void {
+            if (str_contains($query, 'queue_entries')) {
+                throw new RuntimeException('Statistics are unavailable.');
+            }
+        });
 
         [$title, $subtitle] = $method->invoke($component);
 

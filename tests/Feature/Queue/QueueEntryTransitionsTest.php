@@ -17,9 +17,9 @@ class QueueEntryTransitionsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_complete_moves_a_called_entry_to_completed_with_history(): void
+    public function test_complete_moves_a_served_entry_to_completed_with_history(): void
     {
-        $entry = QueueEntry::factory()->called()->create();
+        $entry = QueueEntry::factory()->serving()->create();
         $operator = User::factory()->create();
 
         $completed = (new CompleteEntry)($entry, $operator);
@@ -27,7 +27,7 @@ class QueueEntryTransitionsTest extends TestCase
         $this->assertSame(QueueEntryStatus::Completed, $completed->status);
 
         $history = $completed->statusChanges()->latest('id')->first();
-        $this->assertSame(QueueEntryStatus::Called, $history->from_status);
+        $this->assertSame(QueueEntryStatus::Serving, $history->from_status);
         $this->assertSame(QueueEntryStatus::Completed, $history->to_status);
         $this->assertSame(StatusChangeActor::Operator, $history->actor);
     }
@@ -59,15 +59,11 @@ class QueueEntryTransitionsTest extends TestCase
         $this->assertSame(QueueEntryStatus::Cancelled, $cancelled->status);
     }
 
-    public function test_no_show_is_allowed_from_waiting_and_called(): void
+    public function test_a_waiting_entry_cannot_be_a_no_show(): void
     {
-        $waiting = QueueEntry::factory()->create();
-        $called = QueueEntry::factory()->called()->create();
+        $this->expectException(InvalidQueueEntryTransitionException::class);
 
-        $markNoShow = new MarkEntryNoShow;
-
-        $this->assertSame(QueueEntryStatus::NoShow, $markNoShow($waiting)->status);
-        $this->assertSame(QueueEntryStatus::NoShow, $markNoShow($called)->status);
+        (new MarkEntryNoShow)(QueueEntry::factory()->create());
     }
 
     public function test_terminal_statuses_cannot_transition_further(): void
@@ -91,7 +87,7 @@ class QueueEntryTransitionsTest extends TestCase
 
     public function test_every_transition_creates_exactly_one_new_history_record(): void
     {
-        $entry = QueueEntry::factory()->called()->create();
+        $entry = QueueEntry::factory()->serving()->create();
 
         $this->assertSame(0, $entry->statusChanges()->count());
 

@@ -7,18 +7,29 @@ use Tests\TestCase;
 
 class QueueEntryStatusTest extends TestCase
 {
-    public function test_waiting_can_transition_to_called_cancelled_or_no_show(): void
+    public function test_waiting_can_only_be_called_or_cancelled(): void
     {
-        $this->assertTrue(QueueEntryStatus::Waiting->canTransitionTo(QueueEntryStatus::Called));
-        $this->assertTrue(QueueEntryStatus::Waiting->canTransitionTo(QueueEntryStatus::Cancelled));
-        $this->assertTrue(QueueEntryStatus::Waiting->canTransitionTo(QueueEntryStatus::NoShow));
+        $this->assertSame([QueueEntryStatus::Called, QueueEntryStatus::Cancelled], QueueEntryStatus::Waiting->allowedTransitions());
     }
 
-    public function test_called_can_transition_to_completed_cancelled_or_no_show(): void
+    public function test_called_expects_the_visitor_to_arrive_or_not(): void
     {
-        $this->assertTrue(QueueEntryStatus::Called->canTransitionTo(QueueEntryStatus::Completed));
-        $this->assertTrue(QueueEntryStatus::Called->canTransitionTo(QueueEntryStatus::Cancelled));
-        $this->assertTrue(QueueEntryStatus::Called->canTransitionTo(QueueEntryStatus::NoShow));
+        $this->assertSame(
+            [QueueEntryStatus::Serving, QueueEntryStatus::Cancelled, QueueEntryStatus::NoShow],
+            QueueEntryStatus::Called->allowedTransitions(),
+        );
+    }
+
+    public function test_serving_ends_completed_or_cancelled(): void
+    {
+        $this->assertSame([QueueEntryStatus::Completed, QueueEntryStatus::Cancelled], QueueEntryStatus::Serving->allowedTransitions());
+    }
+
+    public function test_every_badge_label_is_a_single_word(): void
+    {
+        foreach (QueueEntryStatus::cases() as $status) {
+            $this->assertStringNotContainsString(' ', $status->label());
+        }
     }
 
     public function test_called_cannot_transition_back_to_waiting(): void

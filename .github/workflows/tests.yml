@@ -1,10 +1,8 @@
 name: tests
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -12,6 +10,71 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+
+      - name: Setup Application
+        run: composer setup
+
+      - name: Run CI Checks
+        run: composer ci:check
+
+      - name: PWA tests
+        run: npm run test:pwa
+
+      - name: Build and verify the release artifact
+        run: scripts/build-release.sh
+
+  databases:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mysql, driver: mysql, image: 'mysql:8.4', port: 3306, user: root }
+          - { name: mariadb, driver: mariadb, image: 'mariadb:10.6', port: 3306, user: root }
+          - { name: postgres, driver: pgsql, image: 'postgres:17', port: 5432, user: postgres }
+
+    name: databases (${{ matrix.name }})
+
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          # Throwaway credentials of a container that exists only for this job.
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: noq_concurrency
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: noq_concurrency
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+
+    env:
+      DB_CONNECTION: ${{ matrix.driver }}
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${{ matrix.port }}
+      DB_DATABASE: noq_concurrency
+      DB_USERNAME: ${{ matrix.user }}
+      DB_PASSWORD: ''
 
     steps:
       - name: Checkout code
@@ -32,7 +95,21 @@ jobs:
           node-version: '22'
 
       - name: Setup Application
-        run: composer setup
+        run: |
+          composer install --no-interaction --no-progress
+          cp .env.example .env
+          php artisan key:generate
+          npm ci && npm run build
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: Wait for the database
+        run: timeout 90 bash -c 'until php artisan db:show >/dev/null 2>&1; do sleep 2; done'
+
+      - name: Test suite
+        run: php artisan test
+
+      - name: Concurrency test
+        env:
+          APP_ENV: testing
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+        run: php tests/concurrency/run.php

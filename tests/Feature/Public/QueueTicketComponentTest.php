@@ -32,7 +32,8 @@ class QueueTicketComponentTest extends TestCase
             ->call('join')
             ->assertHasNoErrors();
 
-        $this->assertNotNull($component->get('token'));
+        // The raw token lives only in the cookie, never in the component state.
+        $this->assertArrayNotHasKey('token', $component->snapshot['data']);
 
         $entry = $session->entries()->sole();
         $this->assertSame(QueueEntryStatus::Waiting, $entry->status);
@@ -59,9 +60,9 @@ class QueueTicketComponentTest extends TestCase
 
         $entry = $session->entries()->sole();
 
-        $component->call('cancel');
+        $component->call('cancel', 'Změna plánů');
 
-        $this->assertNull($component->get('token'));
+        $component->assertSee('Vstoupit do fronty');
         $this->assertSame(QueueEntryStatus::Cancelled, $entry->refresh()->status);
     }
 }

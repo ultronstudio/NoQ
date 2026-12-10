@@ -1,9 +1,8 @@
 # Doménový model front
 
-Tento dokument popisuje základní doménovou a databázovou vrstvu NoQ: entity,
-jejich vztahy, stavové automaty a hlavní invarianty. Neobsahuje administrační
-UI, veřejnou stránku fronty, QR generování, realtime eventy ani RBAC — to jsou
-pozdější milníky, které stavějí na tomto základu.
+Tento dokument popisuje doménovou a databázovou vrstvu NoQ: entity, jejich
+vztahy, stavové automaty a hlavní invarianty. Nasazení popisuje
+[deployment.md](deployment.md).
 
 ## Entity
 
@@ -68,10 +67,12 @@ viz docblocky jednotlivých modelů pro přesné generické typy.
 
 ## Stavové enumy
 
-- `App\Enums\QueueSessionStatus`: `Open`, `Paused`, `Closed`.
-- `App\Enums\QueueEntryStatus`: `Waiting`, `Called`, `Completed`,
-  `Cancelled`, `NoShow`.
-- `App\Enums\StatusChangeActor`: `Visitor`, `Operator`, `System`.
+- `QueueSessionStatus`: `Open`, `Paused`, `Closed`.
+- `QueueEntryStatus`: `Waiting`, `Called`, `Serving`, `Completed`, `Cancelled`, `NoShow`.
+- `StatusChangeActor`: `Visitor`, `Operator`, `System`.
+- `ServiceStrategy`: `Fifo` (výchozí), `Manual`.
+- `QueueOperationMode`: `Recurring`, `OneTime`.
+- `NumberResetRule`: `PerSession`, `Daily`, `Never`.
 
 ## Stavový automat QueueSession
 
@@ -79,90 +80,75 @@ viz docblocky jednotlivých modelů pro přesné generické typy.
 (vytvoření) -> Open
 Open -> Paused   (PauseQueueSession)
 Paused -> Open   (ResumeQueueSession)
-Open -> Closed   (CloseQueueSession)
-Paused -> Closed (CloseQueueSession)
+Open|Paused -> Closed (CloseQueueSession)
 ```
 
-`Closed` je terminální: nelze znovu otevřít, pozastavit ani obnovit
-(`QueueSessionStateException`). Nová session pro stejnou `VirtualQueue`
-vzniká pouze přes `OpenQueueSession`, a to jen pokud žádná jiná session
-dané fronty není `Open` nebo `Paused` (viz Invarianty).
+`Closed` je terminální. Uzavřít nelze, dokud je někdo přivolán nebo obsluhován;
+čekající lístky se při uzavření zruší se záznamem v historii.
 
 ## Stavový automat QueueEntry
 
 ```
-NULL -> Waiting     (JoinQueue, actor: Visitor)
-
-Waiting -> Called     (CallNextEntry, actor: Operator)
-Waiting -> Cancelled  (CancelEntry)
-Waiting -> NoShow     (MarkEntryNoShow)
-
-Called -> Completed  (CompleteEntry, actor: Operator)
-Called -> Cancelled   (CancelEntry)
-Called -> NoShow      (MarkEntryNoShow)
+NULL     -> Waiting     (JoinQueue)
+Waiting  -> Called      (CallNextEntry)        přivolán, očekává se dostavení
+Waiting  -> Cancelled   (CancelEntry, CloseQueueSession)
+Called   -> Serving     (StartServingEntry)    dostavil se
+Called   -> NoShow      (MarkEntryNoShow po 4 min, ExpireCalledEntries po 5 min)
+Called   -> Cancelled   (CancelEntry)
+Serving  -> Completed   (CompleteEntry)
+Serving  -> Cancelled   (CancelEntry, jen obsluha)
 ```
 
-`Completed`, `Cancelled` a `NoShow` jsou terminální (`QueueEntryStatus::isTerminal()`).
-Přechod `Called -> Waiting` v tomto milníku záměrně neexistuje.
+Všechny změny jdou přes `TransitionsQueueEntryStatus::transition()`, která zamkne
+běh i lístek, ověří přechod, uloží stav a zapíše `QueueEntryStatusChange`
+(včetně důvodu zrušení). Lístek uzavřeného běhu měnit nelze.
 
-Dovolené přechody jsou definované přímo na enumu
-(`QueueEntryStatus::allowedTransitions()` / `canTransitionTo()`), takže je lze
-testovat izolovaně bez databáze. Všechny čtyři akce, které mění stav
-(`CallNextEntry`, `CompleteEntry`, `CancelEntry`, `MarkEntryNoShow`), proto
-sdílí jediný vnitřní mechanismus —
-`App\Actions\Queue\Concerns\TransitionsQueueEntryStatus::transition()` — který:
+Čas přivolání se neukládá zvlášť: je to `created_at` záznamu o přechodu do
+`Called`. Odpočet v prohlížeči se z něj jen zobrazuje.
 
-1. zamkne řádek `QueueEntry` (`lockForUpdate`),
-2. ověří přechod podle enumu,
-3. uloží nový stav,
-4. vytvoří odpovídající `QueueEntryStatusChange`.
+## Obslužná místa a pracovníci
 
-Díky tomu nemůže žádná akce změnit `QueueEntry::status`, aniž by zároveň
-vznikl historický záznam.
+Přivolat lze jen k místu, které je aktivní, nearchivované, volné (nikdo `Called`
+ani `Serving`) a má pracovníka s aktivním účtem. Jeden člověk smí být pracovníkem
+nejvýše jednoho místa napříč všemi frontami (`AssignRole`, zámek na uživateli).
+Archivace místa pracovníky uvolní.
+
+## Strategie odbavování
+
+`App\Queue\Dispatch\DispatchStrategy` rozhoduje, který lístek se volá a jakou
+pozici vidí návštěvník. `FifoStrategy` volá nejnižší číslo, `ManualStrategy`
+volá lístek vybraný obsluhou a pozici nezobrazuje. Další pravidlo = nový case
+v `ServiceStrategy` a nová implementace.
+
+## Časová dostupnost
+
+`App\Support\Queue\QueueSchedule` vyhodnocuje dostupnost v časovém pásmu fronty
+(polouzavřené intervaly). `JoinQueue` ji vynucuje na serveru. `SyncQueueSchedule`
+automaticky otevírá a zavírá běhy; běží z plánovače i při návštěvě stránek.
+Běh uzavřený ručně se v tomtéž okně znovu neotevře.
 
 ## Bezpečnost tracking tokenu
 
-`App\Support\Queue\TrackingToken` generuje 32 bajtů (256 bitů) z
-kryptograficky bezpečného generátoru (`random_bytes`), zakóduje je jako 64
-hex znaků a spočítá jejich SHA-256 hash. Do databáze
-(`queue_entries.tracking_token_hash`) se ukládá **pouze hash**; syrový token
-se vrátí volajícímu jen jednou, jako výsledek `JoinQueue`
-(`JoinQueueResult::$trackingToken`), a dál se nikde nepersistuje. Pozdější
-dohledání vlastního lístku půjde přes
-`QueueEntry::where('tracking_token_hash', TrackingToken::hash($raw))`.
-
-Token není odvozen z databázového ID, takže uhodnutí jednoho tokenu
-neodhaluje nic o ostatních.
+Token má 256 bitů z `random_bytes`; v databázi je jen jeho SHA-256. Návštěvníkovi
+se předá v šifrované `HttpOnly` cookie (`noq_ticket_<fronta>`) ještě před vstupem
+a server ho čte při každém požadavku, takže není ve stavu Livewire ani v HTML.
+Opakovaný vstup se stejným tokenem vrátí tentýž lístek; po ukončeném lístku se
+přejde na token odvozený pomocí HMAC, takže ani souběžné požadavky nevytvoří dva.
+Po smazání cookies návštěvníka rozpoznat nelze; zneužití omezuje rate limit.
 
 ## Concurrency
 
-Veškerá mutace sdíleného počítaného stavu (číslo lístku, aktivní session,
-„další v pořadí“) probíhá v `DB::transaction()` s `lockForUpdate()` na
-řádku, který danou invariantu chrání:
+Pořadí zámků je vždy fronta → běh → lístek.
 
-- **Číslování (`JoinQueue`)**: číslo lístku se bere z `queue_sessions.next_number`,
-  ne z `SELECT MAX(number) + 1`. Řádek session se zamkne, takže dva
-  souběžné vstupy do stejné session jsou serializované a nikdy nedostanou
-  stejné číslo.
-- **Volání dalšího (`CallNextEntry`)**: zamyká se stejný řádek session,
-  takže dva operátoři klikající „Další" současně na stejné session jsou
-  serializovaní — druhý vidí entry, kterou první právě přepnul na `Called`,
-  a vybere další v pořadí.
-- **Otevření session (`OpenQueueSession`)**: zamyká se řádek `VirtualQueue`,
-  takže dva souběžné pokusy otevřít druhou aktivní session pro stejnou
-  frontu jsou serializované a druhý pokus invariantu vyhodnotí správně.
+- `JoinQueue`: zámek běhu chrání číslování, kapacitu i idempotenci.
+- `CallNextEntry`: výběr místa i lístku pod jedním zámkem běhu.
+- `OpenQueueSession`: zámek fronty, nejvýše jeden aktivní běh.
+- `UserAdministration`: zámek superadministrátorů, aby vždy zůstal aktivní.
 
-### Omezení testování concurrency
-
-Testovací sada běží nad SQLite (`:memory:`), která v jednom PHP procesu
-nemá skutečné souběžné transakce — `lockForUpdate()` tam reálné zamykání
-řádků na úrovni úložiště nezajišťuje stejně jako MySQL/PostgreSQL. Testy proto
-ověřují **výsledek** zamykané logiky (sekvenční číslování, výběr nejnižšího
-čekajícího čísla, nemožnost druhé aktivní session) v rámci jednoho procesu,
-ne skutečnou paralelní soutěž dvou připojení. Produkční kód je napsaný tak,
-aby zamykání fungovalo na MySQL i PostgreSQL (`SELECT ... FOR UPDATE`
-v transakci); ověření na reálné souběžnosti vyžaduje integrační test se
-dvěma skutečnými DB připojeními, který je nad rámec tohoto milníku.
+SQLite nemá řádkové zámky, proto používá transakce `IMMEDIATE`. MySQL/MariaDB
+běží s `READ COMMITTED`. Skutečný souběh ověřuje `tests/concurrency/run.php`
+(paralelní procesy), v CI nad MySQL, MariaDB a PostgreSQL. PHPUnit nad SQLite
+souběh neověřuje.
 
 ## Proč se nepočítá a neukládá `current_position`
 
@@ -181,16 +167,13 @@ informace existuje dvakrát) a riziko, že se QR a URL rozejdou po změně
 domény nebo formátu. QR se bude generovat on-the-fly z `public_id` v
 pozdějším milníku.
 
-## Proč žádné RBAC
+## Role
 
-Všechny operace v tomto milníku vlastní jeden `User` přes
-`virtual_queues.user_id`. Autorizace je proto čistě vlastnická:
-uživatel smí pracovat jen s `VirtualQueue`, kde `user_id === auth()->id()`,
-a se vším, co na danou `VirtualQueue` navazuje (`QueueSession`,
-`ServicePoint`, `QueueEntry` — vždy odvozené přes vztah, ne přes vlastní
-sloupec). Role a oprávnění nejsou potřeba, dokud aplikace nepodporuje víc
-operátorů na jedné frontě; zavedení rolí by teď bylo předčasné
-zobecnění bez reálného požadavku.
+Superadministrátor (`users.is_super_admin`), vlastník fronty
+(`virtual_queues.user_id`), vedoucí a pracovník místa (`role_assignments`),
+anonymní návštěvník. Vedoucí ani vlastník nemají globální oprávnění. Účty
+s historií se nemažou, jen deaktivují. Důvody destruktivních akcí jsou v
+`audit_logs`.
 
 ## Normalizace (3NF)
 
@@ -207,21 +190,18 @@ neobsahuje.
 
 | # | Invariant | Kde je vynucen |
 |---|---|---|
-| 1 | `virtual_queues.public_id` je unikátní | DB `UNIQUE`, generováno v `VirtualQueue::booted()` |
-| 2 | Nejvýš jedna aktivní (`Open`/`Paused`) session na `VirtualQueue` | `OpenQueueSession` + zámek na `VirtualQueue` |
-| 3 | `queue_entries.number` je unikátní v rámci session | DB `UNIQUE(queue_session_id, number)` |
-| 4 | `next_number` nikdy neklesá | Jen se inkrementuje v `JoinQueue`, nikdy nenastavuje zpět |
-| 5 | Nová `QueueEntry` jen do `Open` session | `JoinQueue` kontroluje `status` pod zámkem |
-| 6 | `ServicePoint` u entry musí patřit stejné `VirtualQueue` | `CallNextEntry::assertServicePointUsable()` |
-| 7 | `ServicePoint` pro odbavení musí být `is_active` | `CallNextEntry::assertServicePointUsable()` |
-| 8 | Operátor smí spravovat jen svoje `VirtualQueue` | `App\Policies\*` (vlastnictví přes `user_id`) |
-| 9 | `Completed`/`Cancelled`/`NoShow` jsou terminální | `QueueEntryStatus::allowedTransitions()` |
-| 10 | Každá změna statusu vytvoří `QueueEntryStatusChange` | `TransitionsQueueEntryStatus::transition()` |
-| 11 | Dva souběžné joiny nedostanou stejné číslo | zámek na `QueueSession` v `JoinQueue` |
-| 12 | Dva souběžné `CallNextEntry` nevyvolají stejnou entry | zámek na `QueueSession` v `CallNextEntry` |
-| 13 | Syrový tracking token se neukládá | `TrackingToken` ukládá jen `hash`, `raw` jen v návratové hodnotě |
-| 14 | Uzavřená session nelze znovu otevřít | `CloseQueueSession`/`ResumeQueueSession` hlídají `status` |
-| 15 | `CloseQueueSession` nastaví `closed_at` | `CloseQueueSession::__invoke()` |
+| 1 | `public_id` fronty je unikátní | DB `UNIQUE` |
+| 2 | Nejvýš jeden aktivní běh fronty | `OpenQueueSession` + zámek |
+| 3 | Číslo lístku je unikátní v běhu | DB `UNIQUE`, zámek v `JoinQueue` |
+| 4 | Kapacita se nepřekročí | `JoinQueue` pod zámkem |
+| 5 | Jeden aktivní lístek na token | `JoinQueue` + DB `UNIQUE` na hash |
+| 6 | Jeden návštěvník na obslužném místě | `CallNextEntry` pod zámkem |
+| 7 | Přivolání jen k místu s pracovníkem | `ServicePoint::available()` |
+| 8 | Jeden člověk nejvýše na jednom místě | `AssignRole` pod zámkem |
+| 9 | Uzavřený běh ani jeho lístky se nemění | `transition()`, akce nad během |
+| 10 | Každá změna stavu má záznam | `transition()` |
+| 11 | Vždy existuje aktivní superadministrátor | `UserAdministration` |
+| 12 | Historie se nemaže | `DeleteQueue`, `ServicePointManager`, `UserAdministration` |
 
 ## Databázová přenositelnost
 

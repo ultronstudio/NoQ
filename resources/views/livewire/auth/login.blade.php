@@ -11,7 +11,8 @@
                 id="email"
                 class="form-control form-control-lg @error('email') is-invalid @enderror"
                 autocomplete="email"
-                autofocus
+                {{-- On the demo, focusing would scroll past the warning and the role buttons. --}}
+                @if (\App\Enums\Instance::configured() !== \App\Enums\Instance::Demo) autofocus @endif
             >
 
             @error('email')

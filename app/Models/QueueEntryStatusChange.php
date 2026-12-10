@@ -22,9 +22,10 @@ use Illuminate\Support\Carbon;
  * @property StatusChangeActor $actor
  * @property int|null $changed_by_user_id
  * @property int|null $service_point_id
+ * @property string|null $reason
  * @property Carbon|null $created_at
  */
-#[Fillable(['queue_entry_id', 'from_status', 'to_status', 'actor', 'changed_by_user_id', 'service_point_id'])]
+#[Fillable(['queue_entry_id', 'from_status', 'to_status', 'actor', 'changed_by_user_id', 'service_point_id', 'reason'])]
 class QueueEntryStatusChange extends Model
 {
     /** @use HasFactory<QueueEntryStatusChangeFactory> */

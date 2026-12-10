@@ -1,3 +1,24 @@
-.queue {
-    //
+.public-link {
+    min-width: min(240px, 100%);
+
+    .input-group {
+        max-width: 420px;
+    }
+}
+
+.ticket-card {
+    max-width: 420px;
+
+    &__called {
+        padding: 1rem;
+        border: 3px solid var(--bs-primary);
+        border-radius: var(--bs-border-radius-lg);
+        background: rgba(var(--bs-primary-rgb), .1);
+    }
+}
+
+.queue-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 1rem;
 }

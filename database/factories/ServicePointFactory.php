@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\RoleAssignment;
 use App\Models\ServicePoint;
 use App\Models\VirtualQueue;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -22,6 +23,19 @@ class ServicePointFactory extends Factory
             'sort_order' => 0,
             'is_active' => true,
         ];
+    }
+
+    /**
+     * With a worker assigned, i.e. able to receive visitors.
+     */
+    public function staffed(): static
+    {
+        return $this->afterCreating(function (ServicePoint $servicePoint): void {
+            RoleAssignment::factory()->servicePointWorker()->create([
+                'virtual_queue_id' => $servicePoint->virtual_queue_id,
+                'service_point_id' => $servicePoint->id,
+            ]);
+        });
     }
 
     public function inactive(): static

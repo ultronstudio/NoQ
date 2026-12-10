@@ -20,8 +20,8 @@ class SelectServicePointToCallTest extends TestCase
     {
         $virtualQueue = VirtualQueue::factory()->create();
         $session = QueueSession::factory()->for($virtualQueue)->create();
-        $everServed = ServicePoint::factory()->for($virtualQueue)->create();
-        $neverServed = ServicePoint::factory()->for($virtualQueue)->create();
+        $everServed = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
+        $neverServed = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
 
         QueueEntryStatusChange::factory()->create([
             'service_point_id' => $everServed->id,
@@ -38,8 +38,8 @@ class SelectServicePointToCallTest extends TestCase
     {
         $virtualQueue = VirtualQueue::factory()->create();
         $session = QueueSession::factory()->for($virtualQueue)->create();
-        $recentlyFreed = ServicePoint::factory()->for($virtualQueue)->create();
-        $longIdle = ServicePoint::factory()->for($virtualQueue)->create();
+        $recentlyFreed = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
+        $longIdle = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
 
         QueueEntryStatusChange::factory()->create([
             'service_point_id' => $recentlyFreed->id,
@@ -62,8 +62,8 @@ class SelectServicePointToCallTest extends TestCase
     {
         $virtualQueue = VirtualQueue::factory()->create();
         $session = QueueSession::factory()->for($virtualQueue)->create();
-        $busy = ServicePoint::factory()->for($virtualQueue)->create();
-        $free = ServicePoint::factory()->for($virtualQueue)->create();
+        $busy = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
+        $free = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
 
         QueueEntry::factory()->for($session, 'session')->called()->create(['service_point_id' => $busy->id]);
 

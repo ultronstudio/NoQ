@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\QueueEntryStatus;
+use Carbon\CarbonInterface;
 use Database\Factories\QueueEntryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -66,6 +68,37 @@ class QueueEntry extends Model
     public function statusChanges(): HasMany
     {
         return $this->hasMany(QueueEntryStatusChange::class);
+    }
+
+    /**
+     * The history record of this entry being called (there is at most one).
+     *
+     * @return HasOne<QueueEntryStatusChange, $this>
+     */
+    public function call(): HasOne
+    {
+        return $this->hasOne(QueueEntryStatusChange::class)->where('to_status', QueueEntryStatus::Called);
+    }
+
+    /**
+     * From when an operator may mark the called visitor as not arrived.
+     */
+    public function noShowAllowedAt(): ?CarbonInterface
+    {
+        return $this->call?->created_at?->toImmutable()->addMinutes(config()->integer('noq.no_show.operator_after_minutes'));
+    }
+
+    /**
+     * When the system will mark the called visitor as not arrived.
+     */
+    public function expiresAt(): ?CarbonInterface
+    {
+        return $this->call?->created_at?->toImmutable()->addMinutes(config()->integer('noq.no_show.automatic_after_minutes'));
+    }
+
+    public function label(): string
+    {
+        return $this->session->ticketLabel($this->number);
     }
 
     /**
