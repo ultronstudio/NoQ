@@ -34,6 +34,10 @@ final class OpenQueueSession
                 throw QueueSessionStateException::archived($locked);
             }
 
+            if (! $locked->organization->isOperational()) {
+                throw QueueSessionStateException::organizationInactive($locked);
+            }
+
             $hasActiveSession = $locked->sessions()
                 ->whereIn('status', [QueueSessionStatus::Open, QueueSessionStatus::Paused])
                 ->exists();

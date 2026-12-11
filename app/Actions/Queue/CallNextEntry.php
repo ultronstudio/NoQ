@@ -47,6 +47,10 @@ final class CallNextEntry
                 throw QueueSessionStateException::alreadyClosed($locked);
             }
 
+            if (! $locked->virtualQueue->organization->isOperational()) {
+                throw QueueSessionStateException::organizationInactive($locked->virtualQueue);
+            }
+
             // A visitor who never showed up must not keep a counter busy.
             (new ExpireCalledEntries)($locked);
 

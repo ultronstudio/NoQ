@@ -12,10 +12,12 @@ use App\Enums\Role;
 use App\Livewire\Concerns\ConfirmsActorPassword;
 use App\Livewire\Concerns\Notifies;
 use App\Models\AuditLog;
+use App\Models\Organization;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Models\VirtualQueue;
 use App\Support\DemoGuard;
+use App\Support\Tenancy\Tenancy;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -34,6 +36,10 @@ class Edit extends Component
 
     #[Locked]
     public int $userId;
+
+    /** The organization whose queues and delegated roles are managed here. */
+    #[Locked]
+    public ?int $contextOrganizationId = null;
 
     public string $name = '';
 
@@ -55,6 +61,7 @@ class Edit extends Component
         $this->authorize('manage', User::class);
 
         $this->userId = $user->id;
+        $this->contextOrganizationId = app(Tenancy::class)->current()?->id;
         $this->name = $user->name;
         $this->email = $user->email;
         $this->role = Role::ServicePointWorker->value;
@@ -84,7 +91,7 @@ class Edit extends Component
         }
 
         if ($this->attempt(fn () => $users->update($user, $this->name, $this->email), 'Údaje byly uloženy.') && $emailChanged) {
-            AuditLog::record(auth()->user(), AuditAction::EmailChanged, "{$previous} -> {$user->email}", 'Úprava účtu správcem.');
+            AuditLog::recordForAccount(auth()->user(), AuditAction::EmailChanged, $user, 'Úprava účtu správcem.', "{$previous} -> {$user->email}");
         }
     }
 
@@ -96,7 +103,7 @@ class Edit extends Component
 
         $this->attempt(function () use ($users, $links, $user): void {
             $users->forcePasswordReset($user);
-            AuditLog::record(auth()->user(), AuditAction::PasswordResetForced, $user->email, 'Vynuceno správcem.');
+            AuditLog::recordForAccount(auth()->user(), AuditAction::PasswordResetForced, $user, 'Vynuceno správcem.');
 
             $delivery = $links->send($user, AccountLinkPurpose::PasswordReset, handOverIfUndelivered: true, forced: true);
             $this->handOverUrl = $delivery->url;
@@ -114,7 +121,7 @@ class Edit extends Component
 
         $this->attempt(function () use ($links, $user): void {
             $delivery = $links->send($user, AccountLinkPurpose::Invitation);
-            AuditLog::record(auth()->user(), AuditAction::InvitationSent, $user->email, 'Opětovné odeslání.');
+            AuditLog::recordForAccount(auth()->user(), AuditAction::InvitationSent, $user, 'Opětovné odeslání.');
 
             if ($delivery->status === AccountMailStatus::Sent) {
                 $this->notifySuccess($delivery->status->label());
@@ -131,7 +138,7 @@ class Edit extends Component
 
         $this->attempt(function () use ($links, $user): void {
             $this->handOverUrl = $links->handOver($user, AccountLinkPurpose::Invitation);
-            AuditLog::record(auth()->user(), AuditAction::InvitationLinkHandedOver, $user->email, 'Ruční předání odkazu.');
+            AuditLog::recordForAccount(auth()->user(), AuditAction::InvitationLinkHandedOver, $user, 'Ruční předání odkazu.');
         });
     }
 
@@ -144,7 +151,7 @@ class Edit extends Component
         }
 
         if ($this->attempt(fn () => $users->revokeInvitation($user), 'Pozvánka byla zneplatněna.')) {
-            AuditLog::record(auth()->user(), AuditAction::InvitationRevoked, $user->email, $reason);
+            AuditLog::recordForAccount(auth()->user(), AuditAction::InvitationRevoked, $user, $reason);
         }
     }
 
@@ -157,7 +164,7 @@ class Edit extends Component
         }
 
         if ($this->attempt(fn () => $users->deactivate($user, auth()->user()), 'Účet byl deaktivován.')) {
-            AuditLog::record(auth()->user(), AuditAction::UserDeactivated, $user->email, $reason);
+            AuditLog::recordForAccount(auth()->user(), AuditAction::UserDeactivated, $user, $reason);
         }
     }
 
@@ -176,8 +183,14 @@ class Edit extends Component
             return;
         }
 
+        // Read before the memberships disappear with the account.
+        $organizationIds = $user->memberships()->pluck('organization_id');
+
         if ($this->attempt(fn () => $users->delete($user, auth()->user()))) {
-            AuditLog::record(auth()->user(), AuditAction::UserDeleted, $user->email, $reason);
+            foreach ([null, ...$organizationIds] as $organizationId) {
+                AuditLog::record(auth()->user(), AuditAction::UserDeleted, $user->email, $reason, $organizationId);
+            }
+
             $this->redirectRoute('users.index');
         }
     }
@@ -187,10 +200,12 @@ class Edit extends Component
         $user = $this->target();
         $this->confirmActorPassword();
 
-        $this->attempt(
+        if ($this->attempt(
             fn () => $users->setSuperAdmin($user, true, auth()->user()),
             'Oprávnění superadministrátora bylo přiděleno.',
-        );
+        )) {
+            AuditLog::record(auth()->user(), AuditAction::SuperAdminGranted, $user->email, 'Správa celé platformy.', null);
+        }
     }
 
     public function revokeSuperAdmin(string $reason, UserAdministration $users): void
@@ -203,7 +218,7 @@ class Edit extends Component
         }
 
         if ($this->attempt(fn () => $users->setSuperAdmin($user, false, auth()->user()), 'Oprávnění superadministrátora bylo odebráno.')) {
-            AuditLog::record(auth()->user(), AuditAction::SuperAdminRevoked, $user->email, $reason);
+            AuditLog::record(auth()->user(), AuditAction::SuperAdminRevoked, $user->email, $reason, null);
         }
     }
 
@@ -217,7 +232,7 @@ class Edit extends Component
             'servicePointId' => ['nullable', 'integer'],
         ], ['queueId.required' => 'Vyberte frontu.']);
 
-        $queue = VirtualQueue::query()->findOrFail($this->queueId);
+        $queue = VirtualQueue::query()->inOrganization($this->contextOrganizationId)->findOrFail($this->queueId);
         $role = Role::from($this->role);
 
         $this->authorize('create', [RoleAssignment::class, $queue, $role]);
@@ -229,7 +244,9 @@ class Edit extends Component
 
     public function revokeRole(int $roleAssignmentId, string $reason = ''): void
     {
-        $assignment = $this->target()->roleAssignments()->findOrFail($roleAssignmentId);
+        $assignment = $this->target()->roleAssignments()
+            ->whereHas('virtualQueue', fn ($query) => $query->inOrganization($this->contextOrganizationId))
+            ->findOrFail($roleAssignmentId);
 
         $this->authorize('delete', $assignment);
 
@@ -239,7 +256,7 @@ class Edit extends Component
 
         $subject = $assignment->describe();
         $assignment->delete();
-        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason);
+        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason, $assignment->virtualQueue->organization_id);
 
         $this->notifySuccess('Oprávnění bylo odebráno.');
     }
@@ -258,8 +275,12 @@ class Edit extends Component
 
     public function render(UserAdministration $users, DemoGuard $demo, AccountLinks $links): View
     {
+        $context = $this->contextOrganizationId;
+
         $user = $this->target()->load([
-            'virtualQueues' => fn ($query) => $query->orderBy('name'),
+            'memberships.organization',
+            'virtualQueues' => fn ($query) => $query->inOrganization($context)->orderBy('name'),
+            'roleAssignments' => fn ($query) => $query->whereHas('virtualQueue', fn ($queue) => $queue->inOrganization($context)),
             'roleAssignments.virtualQueue',
             'roleAssignments.servicePoint',
         ]);
@@ -270,8 +291,9 @@ class Edit extends Component
             'isProtected' => $demo->protects($user),
             'canGrantSuperAdmin' => $user->isActive() && ! $user->activation_pending && ! $demo->active(),
             'hasHistory' => $users->hasHistory($user),
-            'queues' => VirtualQueue::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
-            'servicePoints' => $this->queueId === null ? collect() : VirtualQueue::query()->find($this->queueId)
+            'context' => Organization::query()->find($context),
+            'queues' => VirtualQueue::query()->inOrganization($context)->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
+            'servicePoints' => $this->queueId === null ? collect() : VirtualQueue::query()->inOrganization($context)->find($this->queueId)
                 ?->servicePoints()->whereNull('archived_at')->orderBy('sort_order')->get() ?? collect(),
             'handOverUrl' => $this->handOverUrl,
             'invitationExpiresAt' => $user->activation_pending ? $links->expiresAt($user, AccountLinkPurpose::Invitation) : null,

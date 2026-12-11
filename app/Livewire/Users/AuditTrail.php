@@ -3,29 +3,45 @@
 namespace App\Livewire\Users;
 
 use App\Models\AuditLog;
-use App\Models\User;
+use App\Models\Organization;
+use App\Support\Tenancy\Tenancy;
 use Illuminate\Contracts\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Destructive actions with their reasons: super admin only.
+ * Destructive actions of one organization with their reasons: its admins only.
  */
 class AuditTrail extends Component
 {
     use WithPagination;
 
-    public function mount(): void
+    #[Locked]
+    public ?int $organizationId = null;
+
+    public function mount(Tenancy $tenancy): void
     {
-        $this->authorize('viewAny', User::class);
+        $this->organizationId = $tenancy->current()?->id;
+        $this->organization();
+    }
+
+    private function organization(): Organization
+    {
+        $organization = Organization::query()->find($this->organizationId);
+        abort_if($organization === null, 403);
+        $this->authorize('manage', $organization);
+
+        return $organization;
     }
 
     public function render(): View
     {
-        $this->authorize('viewAny', User::class);
+        $organization = $this->organization();
 
         return view('livewire.users.audit-trail', [
-            'records' => AuditLog::query()->orderByDesc('id')->paginate(25),
+            'records' => AuditLog::query()->where('organization_id', $organization->id)->orderByDesc('id')->paginate(25),
+            'timezone' => $organization->timezone,
         ]);
     }
 }

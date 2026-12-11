@@ -6,6 +6,8 @@ vztahy, stavové automaty a hlavní invarianty. Nasazení popisuje
 
 ## Entity
 
+Organizace, členství a izolaci popisuje [multi-tenancy.md](multi-tenancy.md).
+
 ### User
 
 Operátor/správce. Existoval už před tímto milníkem (Fortify). Vlastní
@@ -50,6 +52,8 @@ needituje.
 ## Vztahy
 
 ```
+Organization 1---N VirtualQueue
+Organization N---N User (organization_user, s rolí)
 User 1---N VirtualQueue
 VirtualQueue 1---N QueueSession
 VirtualQueue 1---N ServicePoint
@@ -110,7 +114,7 @@ běh i lístek, ověří přechod, uloží stav a zapíše `QueueEntryStatusChan
 
 Přivolat lze jen k místu, které je aktivní, nearchivované, volné (nikdo `Called`
 ani `Serving`) a má pracovníka s aktivním účtem. Jeden člověk smí být pracovníkem
-nejvýše jednoho místa napříč všemi frontami (`AssignRole`, zámek na uživateli).
+nejvýše jednoho místa napříč frontami téže organizace (`AssignRole`, zámek na uživateli).
 Archivace místa pracovníky uvolní.
 
 ## Strategie odbavování
@@ -194,11 +198,11 @@ Veřejná registrace je vypnutá. `must_change_password` zůstává pro dočasn�
 
 ## Role
 
-Superadministrátor (`users.is_super_admin`), vlastník fronty
-(`virtual_queues.user_id`), vedoucí a pracovník místa (`role_assignments`),
-anonymní návštěvník. Vedoucí ani vlastník nemají globální oprávnění. Účty
-s historií se nemažou, jen deaktivují. Důvody destruktivních akcí jsou v
-`audit_logs`.
+Správce platformy (`users.is_super_admin`), správce a člen organizace (`organization_user`),
+vlastník fronty (`virtual_queues.user_id`), vedoucí a pracovník místa (`role_assignments`),
+anonymní návštěvník. Vše pod úrovní platformy platí jen uvnitř jedné organizace; tabulka
+oprávnění je v [multi-tenancy.md](multi-tenancy.md). Účty s historií se nemažou, jen deaktivují.
+Důvody destruktivních akcí jsou v `audit_logs`.
 
 ## Normalizace (3NF)
 
@@ -226,6 +230,11 @@ neobsahuje.
 | 9 | Uzavřený běh ani jeho lístky se nemění | `transition()`, akce nad během |
 | 10 | Každá změna stavu má záznam | `transition()` |
 | 11 | Vždy existuje aktivní superadministrátor | `UserAdministration` |
+| 13 | Data organizace vidí jen její členové a vstoupivší správce platformy | `Tenancy`, policies |
+| 14 | Fronta patří právě jedné organizaci a nepřesouvá se | DB `NOT NULL` + FK, model |
+| 15 | Zastavená organizace neotevírá, nevolá ani nepřijímá | akce nad frontou |
+| 16 | Správce organizace nezíská moc nad účtem z jiné firmy | `Memberships` pod zámkem |
+| 17 | Organizace má stále funkčního správce (měnit smí jen platforma, když ho nemá) | `Memberships` |
 | 12 | Historie se nemaže | `DeleteQueue`, `ServicePointManager`, `UserAdministration` |
 
 ## Databázová přenositelnost

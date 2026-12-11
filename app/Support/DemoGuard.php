@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\Instance;
 use App\Exceptions\Queue\QueueAdministrationException;
 use App\Exceptions\UserAdministrationException;
+use App\Models\Organization;
 use App\Models\QueueSession;
 use App\Models\User;
 use App\Models\VirtualQueue;
@@ -31,6 +32,25 @@ class DemoGuard
     {
         if ($this->protects($user)) {
             throw new UserAdministrationException('Veřejné demonstrační účty nelze v demu měnit.');
+        }
+    }
+
+    public function protectsOrganization(Organization $organization): bool
+    {
+        return $this->active() && $organization->slug === DemoAccounts::ORGANIZATION_SLUG;
+    }
+
+    public function assertOrganizationChangeable(Organization $organization): void
+    {
+        if ($this->protectsOrganization($organization)) {
+            throw new UserAdministrationException('Demonstrační organizaci nelze v demu měnit.');
+        }
+    }
+
+    public function assertOrganizationAllowed(): void
+    {
+        if ($this->reached('organizations', fn () => Organization::query()->count())) {
+            throw new UserAdministrationException('Demo dosáhlo limitu počtu organizací. Obnoví se při dalším resetu.');
         }
     }
 

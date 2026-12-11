@@ -278,6 +278,13 @@ přidělte na detailu účtu.
 Pravidelné zálohy databáze mimo nasazení nastavte cronem:
 `php scripts/backup-database.php /srv/noq-production/shared/backups`.
 
+## Více organizací
+
+Jedna instalace obslouží více organizací; aktualizace se týká všech najednou a zálohy jsou
+společné. Správa, oprávnění, založení pilotní organizace a **upozornění k rollbacku** jsou v
+[multi-tenancy.md](multi-tenancy.md). Aktualizace z verze s jednou organizací vytvoří *Výchozí
+organizaci* a nic nemaže; `deploy.sh` před migrací zálohuje databázi.
+
 ## Provozní pravidla
 
 - Fronta s automatickým provozem otevírá a zavírá běh podle zadané doby ve svém časovém pásmu.

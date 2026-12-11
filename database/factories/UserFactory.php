@@ -2,6 +2,8 @@
 
 namespace Database\Factories;
 
+use App\Enums\OrganizationRole;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Collection;
@@ -35,6 +37,29 @@ class UserFactory extends Factory
             'remember_token' => Str::random(10),
             'is_super_admin' => false,
         ];
+    }
+
+    /**
+     * Like an installation with a single organization: everybody belongs to it
+     * and super admins administer it.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(fn (User $user) => OrganizationFactory::join(
+            OrganizationFactory::default(), $user,
+            $user->is_super_admin ? OrganizationRole::Admin : OrganizationRole::Member,
+        ));
+    }
+
+    public function withoutOrganization(): static
+    {
+        return $this->newInstance(['afterCreating' => new Collection]);
+    }
+
+    public function in(Organization $organization, OrganizationRole $role = OrganizationRole::Member): static
+    {
+        return $this->withoutOrganization()
+            ->afterCreating(fn (User $user) => OrganizationFactory::join($organization, $user, $role));
     }
 
     /**

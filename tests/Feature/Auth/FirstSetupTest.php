@@ -53,6 +53,9 @@ class FirstSetupTest extends TestCase
         $this->assertSame('owner@example.test', $user->email);
         $this->assertTrue(Hash::check('Test-password-42!', $user->password));
         $this->assertNotNull(DB::table('installation_state')->where('id', 1)->value('completed_at'));
+        // The installation is usable at once: one organization that this person administers.
+        $this->assertSame(1, DB::table('organization_user')->where('user_id', $user->id)->where('role', 'admin')->count());
+        $this->assertDatabaseCount('organizations', 1);
 
         $this->get(route('setup.show'))->assertNotFound();
         $stale->call('complete')->assertNotFound();

@@ -51,6 +51,10 @@ final class JoinQueue
                 throw QueueSessionStateException::archived($virtualQueue);
             }
 
+            if (! $virtualQueue->organization->isOperational()) {
+                throw QueueSessionStateException::organizationInactive($virtualQueue);
+            }
+
             if ($locked->status !== QueueSessionStatus::Open) {
                 throw QueueSessionStateException::notOpen($locked);
             }

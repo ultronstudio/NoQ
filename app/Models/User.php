@@ -5,11 +5,15 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Enums\AccountLinkPurpose;
 use App\Enums\AccountMailStatus;
+use App\Enums\OrganizationRole;
 use App\Enums\Role;
 use App\Notifications\AccountLinkNotification;
+use App\Support\Tenancy\Tenancy;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -145,13 +149,52 @@ class User extends Authenticatable
     }
 
     /**
-     * A super admin and a VirtualQueue's creator always have full operator
-     * access to it; QueueSupervisor is the delegated equivalent for anyone
-     * else.
+     * @return HasMany<Membership, $this>
+     */
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(Membership::class);
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     */
+    #[Scope]
+    protected function memberOf(Builder $query, int $organizationId): void
+    {
+        $query->whereHas('memberships', fn ($memberships) => $memberships->where('organization_id', $organizationId));
+    }
+
+    public function organizationRole(int $organizationId): ?OrganizationRole
+    {
+        return app(Tenancy::class)->roleOf($this, $organizationId);
+    }
+
+    public function canAccessOrganization(int $organizationId): bool
+    {
+        return $this->organizationRole($organizationId) !== null;
+    }
+
+    public function administersOrganization(int $organizationId): bool
+    {
+        return $this->organizationRole($organizationId) === OrganizationRole::Admin;
+    }
+
+    /**
+     * Admins of the queue's organization and the queue's creator have full
+     * operator access to it; QueueSupervisor is the delegated equivalent for
+     * anyone else. Nothing counts without access to the organization, so a
+     * leftover ownership or role never reaches across organizations.
      */
     public function isSupervisorOf(VirtualQueue $virtualQueue): bool
     {
-        return $this->is_super_admin
+        $role = $this->organizationRole($virtualQueue->organization_id);
+
+        if ($role === null) {
+            return false;
+        }
+
+        return $role === OrganizationRole::Admin
             || $virtualQueue->user_id === $this->id
             || $this->roleAssignments()
                 ->where('role', Role::QueueSupervisor)
@@ -172,6 +215,10 @@ class User extends Authenticatable
             return array_values($virtualQueue->servicePoints()->whereNull('archived_at')->pluck('id')->map(fn ($id) => (int) $id)->all());
         }
 
+        if (! $this->canAccessOrganization($virtualQueue->organization_id)) {
+            return [];
+        }
+
         return array_values($this->roleAssignments()
             ->where('role', Role::ServicePointWorker)
             ->whereHas('servicePoint', fn ($query) => $query->where('virtual_queue_id', $virtualQueue->id))
@@ -184,7 +231,8 @@ class User extends Authenticatable
     {
         // Any assignment counts, so a worker keeps read access while their point is archived.
         return $this->isSupervisorOf($virtualQueue)
-            || $this->roleAssignments()->where('virtual_queue_id', $virtualQueue->id)->exists();
+            || ($this->canAccessOrganization($virtualQueue->organization_id)
+                && $this->roleAssignments()->where('virtual_queue_id', $virtualQueue->id)->exists());
     }
 
     public function canOperateServicePoint(ServicePoint $servicePoint): bool

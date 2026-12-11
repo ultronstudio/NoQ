@@ -22,6 +22,10 @@ final class ResumeQueueSession
                 throw QueueSessionStateException::cannotResume($locked);
             }
 
+            if (! $locked->virtualQueue->organization->isOperational()) {
+                throw QueueSessionStateException::organizationInactive($locked->virtualQueue);
+            }
+
             $locked->update(['status' => QueueSessionStatus::Open]);
 
             return $locked;

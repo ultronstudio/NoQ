@@ -9,6 +9,8 @@
  * wiped (migrate:fresh).
  */
 
+use App\Actions\Organizations\ChangeOrganizationStatus;
+use App\Actions\Organizations\Memberships;
 use App\Actions\Queue\ArchiveQueue;
 use App\Actions\Queue\CallNextEntry;
 use App\Actions\Queue\CloseQueueSession;
@@ -17,15 +19,19 @@ use App\Actions\Queue\OpenQueueSession;
 use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
 use App\Enums\AccountLinkPurpose;
+use App\Enums\OrganizationStatus;
 use App\Enums\QueueEntryStatus;
 use App\Enums\QueueSessionStatus;
 use App\Exceptions\Queue\QueueDomainException;
 use App\Exceptions\UserAdministrationException;
+use App\Models\Membership;
+use App\Models\Organization;
 use App\Models\QueueEntry;
 use App\Models\QueueSession;
 use App\Models\ServicePoint;
 use App\Models\User;
 use App\Models\VirtualQueue;
+use Database\Factories\OrganizationFactory;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +64,10 @@ if (($argv[1] ?? '') === 'worker') {
             'close' => (new CloseQueueSession)(QueueSession::findOrFail($first), User::findOrFail($second)),
             'archive' => (new ArchiveQueue)(VirtualQueue::findOrFail($first), User::findOrFail($second), true),
             'deactivate' => app(UserAdministration::class)->deactivate(User::findOrFail($first), User::findOrFail($second)),
+            'archive-organization' => app(ChangeOrganizationStatus::class)(
+                Organization::findOrFail($first), OrganizationStatus::Archived, User::findOrFail($second), 'race'),
+            'remove-admin' => app(Memberships::class)->remove(
+                Organization::query()->where('slug', 'default')->firstOrFail(), User::findOrFail($first), User::findOrFail($second), 'race'),
             'use-link' => app(AccountLinks::class)->use((int) $first, AccountLinkPurpose::Invitation, $second, 'Soubezne-Heslo-123')
                 ?? throw new UserAdministrationException('used'),
         };
@@ -112,6 +122,16 @@ function noErrors(array $outcomes): bool
 {
     return array_diff(array_keys($outcomes), ['ok', 'refused']) === [];
 }
+
+// The upgrade from the single-organization release, on this database server.
+Artisan::call('db:wipe', ['--force' => true]);
+(require __DIR__.'/../upgrade/seed_previous_release.php')();
+Artisan::call('migrate', ['--force' => true]);
+$problems = (require __DIR__.'/../upgrade/verify_organizations.php')();
+check('upgrade keeps existing data', $problems === [], $problems);
+Artisan::call('migrate:rollback', ['--step' => 1, '--force' => true]);
+Artisan::call('migrate', ['--force' => true]);
+check('the migration can be rolled back and reapplied', DB::table('queue_entries')->count() === 2, []);
 
 $workers = (int) (getenv('WORKERS') ?: 20);
 $rounds = (int) (getenv('ROUNDS') ?: 3);
@@ -176,6 +196,22 @@ for ($round = 1; $round <= $rounds; $round++) {
     $outcomes = race(array_fill(0, $workers, ['use-link', $invited->id, basename($url)]));
     check('an invitation works exactly once', noErrors($outcomes) && ($outcomes['ok'] ?? 0) === 1
         && ! $invited->refresh()->activation_pending, $outcomes);
+
+    $organization = Organization::factory()->create();
+    $queues = VirtualQueue::factory()->count(5)->for($owner)->create(['organization_id' => $organization->id]);
+    $jobs = $queues->map(fn (VirtualQueue $queue) => ['open', $queue->id, $owner->id])->all();
+    array_splice($jobs, 2, 0, [['archive-organization', $organization->id, $owner->id]]);
+    $outcomes = race($jobs);
+    check('nothing stays open in an archived organization', noErrors($outcomes)
+        && ! QueueSession::query()->whereIn('virtual_queue_id', $queues->modelKeys())->where('status', '!=', QueueSessionStatus::Closed)->exists(), $outcomes);
+
+    $default = OrganizationFactory::default();
+    Membership::query()->where('organization_id', $default->id)->update(['role' => 'member']);
+    [$a, $b] = User::factory()->count(2)->create()->all();
+    Membership::query()->where('organization_id', $default->id)->whereIn('user_id', [$a->id, $b->id])->update(['role' => 'admin']);
+    $outcomes = race([['remove-admin', $a->id, $b->id], ['remove-admin', $b->id, $a->id]]);
+    check('two admins cannot remove each other', noErrors($outcomes)
+        && Membership::query()->where('organization_id', $default->id)->where('role', 'admin')->count() === 1, $outcomes);
 
     User::query()->update(['is_super_admin' => false]);
     [$a, $b] = User::factory()->count(2)->create(['is_super_admin' => true])->all();

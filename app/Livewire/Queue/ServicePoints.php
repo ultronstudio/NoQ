@@ -144,7 +144,7 @@ class ServicePoints extends Component
         $subject = "{$point->virtualQueue->name}: {$point->name}";
 
         if ($this->attempt(fn () => $change($point), $message)) {
-            AuditLog::record(auth()->user(), $action, $subject, $reason);
+            AuditLog::record(auth()->user(), $action, $subject, $reason, $point->virtualQueue->organization_id);
         }
     }
 
@@ -156,10 +156,10 @@ class ServicePoints extends Component
         $this->authorize('create', [RoleAssignment::class, $queue, Role::ServicePointWorker]);
 
         $email = Str::lower(trim($this->workerEmails[$point->id] ?? ''));
-        $user = $email === '' ? null : User::query()->where('email', $email)->first();
+        $user = $email === '' ? null : User::query()->memberOf($queue->organization_id)->where('email', $email)->first();
 
         if ($user === null) {
-            $this->addError("workerEmails.{$point->id}", 'Uživatel s tímto e-mailem neexistuje.');
+            $this->addError("workerEmails.{$point->id}", 'Člen organizace s tímto e-mailem neexistuje.');
 
             return;
         }
@@ -183,7 +183,7 @@ class ServicePoints extends Component
 
         $subject = $assignment->describe();
         $assignment->delete();
-        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason);
+        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason, $assignment->virtualQueue->organization_id);
 
         $this->notifySuccess('Pracovník byl odebrán.');
     }

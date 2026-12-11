@@ -36,8 +36,49 @@ Table users {
   '''
 }
 
+Table organizations {
+  id bigint [pk, increment]
+  public_id char(26) [not null, unique]
+  name varchar(120) [not null]
+  slug varchar(60) [not null, unique]
+  status varchar(16) [not null, default: 'active', note: 'active | suspended | archived']
+  contact_name varchar(120)
+  contact_email varchar(255)
+  contact_phone varchar(40)
+  timezone varchar(64) [not null, default: 'Europe/Prague']
+  locale varchar(8) [not null, default: 'cs']
+  pilot_ends_at timestamp
+  brand_color varchar(7)
+  settings json [note: 'Vyhrazeno pro volitelné funkce.']
+  created_at timestamp
+  updated_at timestamp
+
+  Note: 'Nezávislý tenant. Nikdy se nemaže, jen archivuje.'
+}
+
+Table organization_logos {
+  organization_id bigint [pk]
+  mime varchar(32) [not null]
+  data mediumtext [not null, note: 'Base64.']
+  updated_at timestamp
+}
+
+Table organization_user {
+  id bigint [pk, increment]
+  organization_id bigint [not null]
+  user_id bigint [not null]
+  role varchar(16) [not null, default: 'member', note: 'admin | member']
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    (organization_id, user_id) [unique]
+  }
+}
+
 Table virtual_queues {
   id bigint [pk, increment]
+  organization_id bigint [not null, note: 'Jediné místo, kde se ukládá vlastnická organizace.']
   user_id bigint [not null]
   public_id char(26) [not null, unique, note: 'Veřejný ULID používaný v URL a QR kódu.']
   name varchar(120) [not null]
@@ -153,7 +194,8 @@ Table role_assignments {
   Note: '''
     Delegovaná oprávnění uživatelů.
     Vlastník fronty je určen přímo přes virtual_queues.user_id.
-    Super administrátor je určen přes users.is_super_admin.
+    Správce platformy je určen přes users.is_super_admin,
+    role v organizaci přes organization_user.
   '''
 }
 
@@ -171,6 +213,8 @@ Table queue_opening_hours {
 
 Table audit_logs {
   id bigint [pk, increment]
+  organization_id bigint [note: 'NULL = událost platformy. Bez cizího klíče.']
+  is_platform boolean [not null, default: false]
   user_id bigint
   actor_name varchar(255) [not null]
   action varchar(64) [not null]
@@ -181,6 +225,10 @@ Table audit_logs {
 
 // RELACE
 
+Ref: organization_logos.organization_id - organizations.id [delete: cascade]
+Ref: organization_user.organization_id > organizations.id [delete: restrict]
+Ref: organization_user.user_id > users.id [delete: cascade]
+Ref: virtual_queues.organization_id > organizations.id [delete: restrict]
 Ref: virtual_queues.user_id > users.id [delete: restrict]
 
 Ref: queue_sessions.virtual_queue_id > virtual_queues.id [delete: cascade]

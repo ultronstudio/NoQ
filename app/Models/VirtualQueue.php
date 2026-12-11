@@ -10,6 +10,8 @@ use App\Support\Queue\QueueSchedule;
 use Carbon\CarbonInterface;
 use Database\Factories\VirtualQueueFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,12 +19,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use LogicException;
 
 /**
  * A long-lived definition of a queue (e.g. "Studijní oddělení").
  * Actual operation happens in its QueueSession records.
  *
  * @property int $id
+ * @property int $organization_id
  * @property int $user_id
  * @property string $public_id
  * @property string $name
@@ -42,7 +46,7 @@ use Illuminate\Support\Str;
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'user_id', 'name', 'description', 'max_waiting', 'operation_mode', 'timezone', 'starts_at', 'ends_at',
+    'organization_id', 'user_id', 'name', 'description', 'max_waiting', 'operation_mode', 'timezone', 'starts_at', 'ends_at',
     'auto_session', 'start_number', 'number_reset', 'ticket_prefix', 'service_strategy',
 ])]
 class VirtualQueue extends Model
@@ -70,6 +74,34 @@ class VirtualQueue extends Model
         static::creating(function (self $virtualQueue): void {
             $virtualQueue->public_id ??= (string) Str::ulid();
         });
+
+        // A queue never moves: its history and staff belong to one organization.
+        static::updating(function (self $virtualQueue): void {
+            if ($virtualQueue->isDirty('organization_id')) {
+                throw new LogicException('A queue cannot be moved to another organization.');
+            }
+        });
+    }
+
+    /**
+     * Queues of one organization. Without an organization there are none.
+     *
+     * @param  Builder<VirtualQueue>  $query
+     */
+    #[Scope]
+    protected function inOrganization(Builder $query, ?int $organizationId): void
+    {
+        $organizationId === null
+            ? $query->whereRaw('1 = 0')
+            : $query->where('virtual_queues.organization_id', $organizationId);
+    }
+
+    /**
+     * @return BelongsTo<Organization, $this>
+     */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
     }
 
     /**

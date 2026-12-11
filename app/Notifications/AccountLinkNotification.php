@@ -19,6 +19,7 @@ final class AccountLinkNotification extends Notification
         #[SensitiveParameter]
         public readonly string $url,
         public readonly bool $forced = false,
+        public readonly ?string $organizationName = null,
     ) {}
 
     /**
@@ -39,7 +40,8 @@ final class AccountLinkNotification extends Notification
         [$subject, $intro, $action] = match (true) {
             $this->purpose === AccountLinkPurpose::Invitation => [
                 'Pozvánka do NoQ',
-                'Správce vám vytvořil účet v systému NoQ. Aktivujete ho nastavením vlastního hesla.',
+                ($this->organizationName === null ? 'Správce vám vytvořil účet' : "Organizace {$this->organizationName} vám vytvořila účet")
+                    .' v systému NoQ. Aktivujete ho nastavením vlastního hesla.',
                 'Nastavit heslo',
             ],
             $this->forced => [

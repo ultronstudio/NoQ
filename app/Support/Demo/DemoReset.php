@@ -3,6 +3,9 @@
 namespace App\Support\Demo;
 
 use App\Enums\Instance;
+use App\Enums\OrganizationRole;
+use App\Models\Membership;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Support\Facades\Cache;
@@ -24,8 +27,8 @@ final class DemoReset
     private const array TABLES = [
         'queue_entry_status_changes', 'queue_entries', 'queue_sessions', 'role_assignments',
         'service_points', 'queue_opening_hours', 'virtual_queues', 'audit_logs', 'sessions',
-        'password_reset_tokens', 'invitation_tokens',
-        'jobs', 'job_batches', 'failed_jobs', 'users',
+        'password_reset_tokens', 'invitation_tokens', 'jobs', 'job_batches', 'failed_jobs',
+        'organization_user', 'organization_logos', 'organizations', 'users',
     ];
 
     public function __construct(private readonly SampleData $sampleData) {}
@@ -37,7 +40,7 @@ final class DemoReset
     {
         $this->assertConfigured();
 
-        if (User::query()->exists()) {
+        if (User::query()->exists() || Organization::query()->exists()) {
             throw new RuntimeException('Databáze není prázdná. Demonstrační databázi lze založit jen nad prázdnou databází.');
         }
 
@@ -89,6 +92,7 @@ final class DemoReset
     private function seed(): void
     {
         $users = [];
+        $organization = Organization::create(['name' => 'Demo organizace', 'slug' => DemoAccounts::ORGANIZATION_SLUG]);
 
         foreach (DemoAccounts::ALL as $key => $account) {
             $user = new User;
@@ -99,9 +103,15 @@ final class DemoReset
                 'is_super_admin' => $account['super_admin'],
             ])->save();
             $users[$key] = $user;
+
+            Membership::create([
+                'organization_id' => $organization->id,
+                'user_id' => $user->id,
+                'role' => $account['super_admin'] ? OrganizationRole::Admin : OrganizationRole::Member,
+            ]);
         }
 
-        $this->sampleData->create($users['owner'], $users['supervisor'], $users['worker']);
+        $this->sampleData->create($organization, $users['owner'], $users['supervisor'], $users['worker']);
     }
 
     private function assertConfigured(): void
