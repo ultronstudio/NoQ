@@ -227,7 +227,7 @@ class InstanceTest extends TestCase
     {
         $this->demo();
         $admin = $this->account('admin');
-        [$user] = app(UserAdministration::class)->create('Návštěvník', 'n@example.test');
+        $user = app(UserAdministration::class)->invite('Návštěvník', 'n@example.test');
         $this->actingAs($admin);
 
         Livewire::test(Edit::class, ['user' => $user])
@@ -254,7 +254,7 @@ class InstanceTest extends TestCase
         }
 
         $this->expectException(UserAdministrationException::class);
-        app(UserAdministration::class)->create('X', 'x@example.test');
+        app(UserAdministration::class)->invite('X', 'x@example.test');
     }
 
     public function test_one_click_login_works_only_for_the_fixed_roles(): void

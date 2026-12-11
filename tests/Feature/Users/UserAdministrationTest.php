@@ -3,6 +3,7 @@
 namespace Tests\Feature\Users;
 
 use App\Actions\Users\UserAdministration;
+use App\Enums\AccountMailStatus;
 use App\Enums\Role;
 use App\Exceptions\UserAdministrationException;
 use App\Livewire\Account\ChangePassword;
@@ -13,9 +14,11 @@ use App\Models\QueueSession;
 use App\Models\ServicePoint;
 use App\Models\User;
 use App\Models\VirtualQueue;
+use App\Notifications\AccountLinkNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -35,8 +38,9 @@ class UserAdministrationTest extends TestCase
         DB::table('installation_state')->update(['completed_at' => now()]);
     }
 
-    public function test_an_admin_creates_an_account_with_a_one_time_password(): void
+    public function test_an_admin_invites_an_account_without_knowing_its_password(): void
     {
+        Notification::fake();
         $this->actingAs($this->admin);
 
         $component = Livewire::test(Index::class)
@@ -46,13 +50,13 @@ class UserAdministrationTest extends TestCase
             ->assertHasNoErrors();
 
         $user = User::query()->where('email', 'ucitel@example.test')->sole();
-        $password = $component->viewData('created')['password'];
 
-        $this->assertTrue(Hash::check($password, $user->password));
-        $this->assertTrue($user->must_change_password);
+        $this->assertTrue($user->activation_pending);
         $this->assertFalse($user->is_super_admin);
-        $this->assertStringNotContainsString($password, json_encode($component->snapshot));
-        $component->call('$refresh')->assertDontSee($password);
+        // Delivered by e-mail, so the administrator gets neither a password nor the link.
+        $this->assertNull($component->viewData('created')['url']);
+        $this->assertSame(AccountMailStatus::Sent, $component->viewData('created')['status']);
+        Notification::assertSentTo($user, AccountLinkNotification::class);
     }
 
     public function test_a_duplicate_email_is_rejected_regardless_of_case(): void

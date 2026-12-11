@@ -14,7 +14,9 @@ use App\Actions\Queue\CallNextEntry;
 use App\Actions\Queue\CloseQueueSession;
 use App\Actions\Queue\JoinQueue;
 use App\Actions\Queue\OpenQueueSession;
+use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
+use App\Enums\AccountLinkPurpose;
 use App\Enums\QueueEntryStatus;
 use App\Enums\QueueSessionStatus;
 use App\Exceptions\Queue\QueueDomainException;
@@ -56,6 +58,8 @@ if (($argv[1] ?? '') === 'worker') {
             'close' => (new CloseQueueSession)(QueueSession::findOrFail($first), User::findOrFail($second)),
             'archive' => (new ArchiveQueue)(VirtualQueue::findOrFail($first), User::findOrFail($second), true),
             'deactivate' => app(UserAdministration::class)->deactivate(User::findOrFail($first), User::findOrFail($second)),
+            'use-link' => app(AccountLinks::class)->use((int) $first, AccountLinkPurpose::Invitation, $second, 'Soubezne-Heslo-123')
+                ?? throw new UserAdministrationException('used'),
         };
         echo 'ok';
     } catch (QueueDomainException|UserAdministrationException $e) {
@@ -166,6 +170,12 @@ for ($round = 1; $round <= $rounds; $round++) {
             && $session->refresh()->status === QueueSessionStatus::Closed
             && ! $session->entries()->where('status', QueueEntryStatus::Waiting)->exists(), $outcomes);
     }
+
+    $invited = app(UserAdministration::class)->invite('Pozvaný', "pozvany{$round}@example.test");
+    $url = app(AccountLinks::class)->handOver($invited, AccountLinkPurpose::Invitation);
+    $outcomes = race(array_fill(0, $workers, ['use-link', $invited->id, basename($url)]));
+    check('an invitation works exactly once', noErrors($outcomes) && ($outcomes['ok'] ?? 0) === 1
+        && ! $invited->refresh()->activation_pending, $outcomes);
 
     User::query()->update(['is_super_admin' => false]);
     [$a, $b] = User::factory()->count(2)->create(['is_super_admin' => true])->all();
