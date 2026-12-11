@@ -42,6 +42,57 @@ jobs:
       - name: Build and verify the release artifact
         run: scripts/build-release.sh
 
+      # Downloadable from the run's page; deploy.yml installs exactly these files.
+      - name: Upload the verified release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noq-release
+          path: |
+            dist/noq-*.tar.gz
+            dist/noq-*.tar.gz.sha256
+            scripts/deploy.sh
+          if-no-files-found: error
+          retention-days: 30
+
+  # The deployment script itself: failure scenarios, then the real stack of the
+  # server (Debian 13, PHP 8.4 FPM, MariaDB 11.8, Nginx behind Caddy).
+  deployment:
+    runs-on: ubuntu-latest
+    needs: ci
+    timeout-minutes: 30
+    name: deployment (${{ matrix.script_root }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # What Nginx may pass as SCRIPT_FILENAME; the first keeps PHP on the old release longer.
+        script_root: ['document_root', 'realpath_root']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: noq-release
+          path: release
+
+      - name: Failure scenarios
+        run: bash tests/deploy/scenarios.sh
+
+      - name: Deploy onto the server stack
+        env:
+          SCRIPT_ROOT: ${{ matrix.script_root }}
+        run: |
+          (cd release/dist && sha256sum -c noq-*.tar.gz.sha256)
+          docker build -q -t noq-media01 tests/deploy
+          archive="$(basename release/dist/noq-*.tar.gz)"
+          docker run --rm -e SCRIPT_ROOT="\$$SCRIPT_ROOT" -v "$PWD:/repo:ro" noq-media01 \
+            bash /repo/tests/deploy/media01.sh "/repo/release/dist/$archive"
+
   databases:
     runs-on: ubuntu-latest
 
@@ -49,9 +100,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mysql, driver: mysql, image: 'mysql:8.4', port: 3306, user: root }
-          - { name: mariadb, driver: mariadb, image: 'mariadb:10.6', port: 3306, user: root }
-          - { name: postgres, driver: pgsql, image: 'postgres:17', port: 5432, user: postgres }
+          - { name: mysql, driver: mysql, image: 'mysql:8.4', port: 3306, user: root, php: '8.3' }
+          - { name: mariadb, driver: mariadb, image: 'mariadb:10.6', port: 3306, user: root, php: '8.3' }
+          # The versions of the media-01 server.
+          - { name: mariadb-11.8, driver: mariadb, image: 'mariadb:11.8', port: 3306, user: root, php: '8.4' }
+          - { name: postgres, driver: pgsql, image: 'postgres:17', port: 5432, user: postgres, php: '8.3' }
 
     name: databases (${{ matrix.name }})
 
@@ -85,7 +138,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
         with:
-          php-version: '8.3'
+          php-version: ${{ matrix.php }}
           tools: composer:v2
           coverage: none
 

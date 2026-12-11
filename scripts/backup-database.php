@@ -18,11 +18,19 @@ is_dir($directory) || mkdir($directory, 0700, true);
 
 $config = config('database.connections.'.config('database.default'));
 $file = $directory.'/db-'.date('Ymd-His');
+umask(0077);
+
+// MariaDB ships "mariadb-dump"; "mysqldump" is only an optional compatibility link there.
+$onPath = fn (string $name): bool => array_filter(
+    explode(PATH_SEPARATOR, (string) getenv('PATH')),
+    fn (string $path): bool => is_executable($path.DIRECTORY_SEPARATOR.$name),
+) !== [];
+$dump = $config['driver'] === 'mariadb' && $onPath('mariadb-dump') ? 'mariadb-dump' : 'mysqldump';
 
 [$command, $environment, $target] = match ($config['driver']) {
     'sqlite' => [null, [], $file.'.sqlite'],
     'mysql', 'mariadb' => [
-        ['mysqldump', '--single-transaction', '--no-tablespaces', '--host='.$config['host'], '--port='.$config['port'], '--user='.$config['username'], $config['database']],
+        [$dump, '--single-transaction', '--no-tablespaces', '--host='.$config['host'], '--port='.$config['port'], '--user='.$config['username'], $config['database']],
         ['MYSQL_PWD' => (string) $config['password']],
         $file.'.sql',
     ],
