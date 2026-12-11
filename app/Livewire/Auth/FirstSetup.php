@@ -2,6 +2,9 @@
 
 namespace App\Livewire\Auth;
 
+use App\Enums\OrganizationRole;
+use App\Models\Membership;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -109,6 +112,14 @@ class FirstSetup extends Component
                 $user->password = $this->password;
                 $user->is_super_admin = true;
                 $user->save();
+
+                $organization = Organization::query()->orderBy('id')->first()
+                    ?? Organization::create(['name' => 'Výchozí organizace', 'slug' => 'default']);
+                Membership::create([
+                    'organization_id' => $organization->id,
+                    'user_id' => $user->id,
+                    'role' => OrganizationRole::Admin,
+                ]);
             }, 3);
 
             RateLimiter::clear($key);

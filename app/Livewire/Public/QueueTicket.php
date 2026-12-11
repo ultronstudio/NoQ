@@ -42,7 +42,7 @@ class QueueTicket extends Component
         $sync($virtualQueue);
         $session = $virtualQueue->activeSession()->first();
 
-        if ($virtualQueue->isArchived() || $session === null) {
+        if ($virtualQueue->isArchived() || $session === null || ! $virtualQueue->organization->isOperational()) {
             $this->addError('join', 'Fronta momentálně nepřijímá nové návštěvníky.');
 
             return;
@@ -169,6 +169,9 @@ class QueueTicket extends Component
 
         return view('livewire.public.queue-ticket', [
             'virtualQueue' => $virtualQueue,
+            // Only what the public may know: the name, the logo and whether it operates.
+            'organization' => $virtualQueue->organization,
+            'hasLogo' => $virtualQueue->organization->logo()->exists(),
             'session' => $session,
             'entry' => $entry,
             'position' => $entry?->status === QueueEntryStatus::Waiting

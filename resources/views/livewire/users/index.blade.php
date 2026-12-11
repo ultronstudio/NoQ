@@ -19,6 +19,14 @@
                     <input type="email" class="form-control form-control-sm @error('email') is-invalid @enderror" wire:model="email" placeholder="E-mail" aria-label="E-mail" autocomplete="off">
                     @error('email') <div class="invalid-feedback">{{ $message }}</div> @enderror
                 </div>
+                <div class="col-md">
+                    <select class="form-select form-select-sm" wire:model="organizationId" aria-label="Organizace nového účtu">
+                        <option value="">Bez organizace</option>
+                        @foreach ($organizations as $organization)
+                            <option value="{{ $organization->id }}">{{ $organization->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
                 <div class="col-auto">
                     <button type="submit" class="btn btn-sm btn-primary" wire:loading.attr="disabled" wire:target="create">Pozvat uživatele</button>
                 </div>
@@ -61,6 +69,7 @@
                                 <th scope="col">E-mail</th>
                                 <th scope="col">Stav</th>
                                 <th scope="col">Superadmin</th>
+                                <th scope="col">Organizace</th>
                                 <th scope="col">Vlastní fronty</th>
                                 <th scope="col">Role ve frontách</th>
                                 <th scope="col" class="text-end">Akce</th>
@@ -75,6 +84,13 @@
                                         <x-account-status :user="$user" />
                                     </td>
                                     <td>{{ $user->is_super_admin ? 'Ano' : 'Ne' }}</td>
+                                    <td class="small">
+                                        @forelse ($user->memberships as $membership)
+                                            <div>{{ $membership->organization->name }}</div>
+                                        @empty
+                                            <span class="text-body-secondary">Žádná</span>
+                                        @endforelse
+                                    </td>
                                     <td>{{ $user->virtual_queues_count }}</td>
                                     <td>
                                         @forelse ($user->roleAssignments as $assignment)

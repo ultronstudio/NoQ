@@ -35,6 +35,8 @@
 
     <x-instance-banner />
 
+    <x-support-banner />
+
     @include('components.navbar')
 
     <main>

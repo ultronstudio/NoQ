@@ -1,4 +1,12 @@
 <div wire:poll.5s class="d-flex flex-column align-items-center text-center gap-4 py-4">
+    <div class="d-flex align-items-center gap-2 pb-2 {{ $organization->brand_color ? 'border-bottom border-3' : '' }}"
+        @if ($organization->brand_color) style="border-color: {{ $organization->brand_color }} !important" @endif>
+        @if ($hasLogo)
+            <img src="{{ route('organization.logo', $organization) }}" alt="" height="40" class="rounded" style="max-width: 160px; object-fit: contain">
+        @endif
+        <span class="fw-semibold text-break">{{ $organization->name }}</span>
+    </div>
+
     <div>
         <h1 class="h3 mb-1 text-break">{{ $virtualQueue->name }}</h1>
 
@@ -7,10 +15,22 @@
         @endif
     </div>
 
+    @unless ($organization->isOperational())
+        <div class="alert alert-warning w-100 mb-0" role="alert">
+            @if ($organization->status === \App\Enums\OrganizationStatus::Archived)
+                Provoz této organizace byl ukončen. Fronta už nepřijímá návštěvníky.
+            @else
+                Provoz této organizace je dočasně pozastavený. Vydané čekající lístky zůstávají uložené.
+            @endif
+        </div>
+    @endunless
+
     <div class="card w-100 ticket-card" aria-live="polite">
         <div class="card-body">
             @if (! $entry)
-                @if ($virtualQueue->isArchived())
+                @if (! $organization->isOperational())
+                    <p class="text-body-secondary mb-0">Do fronty teď nelze vstoupit.</p>
+                @elseif ($virtualQueue->isArchived())
                     <x-queue-status archived class="mb-2" />
                     <p class="text-body-secondary mb-0">Tato fronta už byla ukončena.</p>
                 @elseif (! $withinHours)
