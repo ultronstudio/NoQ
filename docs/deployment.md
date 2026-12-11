@@ -74,6 +74,7 @@ Adresářová struktura na serveru:
 4. Otevřete `/first-setup` a vytvořte superadministrátora.
 5. Staging: `php artisan noq:sample-data` (jednou; vypíše dočasná hesla ukázkových účtů).
 6. Demo: místo kroků 4 a 5 jen `php artisan noq:demo-reset --initialize`.
+7. Nastavte e-maily (viz [E-maily](#e-maily-pozvánky-a-obnova-hesla)).
 
 `deploy.sh` zamkne souběžné nasazení, zapne režim údržby, zálohuje databázi
 (`mysqldump` / `pg_dump` musí být v `PATH`), provede migrace, sestaví cache, atomicky přepne
@@ -117,12 +118,43 @@ bash deploy.sh /srv/noq-staging --rollback
 Vrací jen kód. Schéma databáze se nevrací; pokud by to bylo potřeba, obnovte zálohu
 ze `shared/backups/`.
 
+## E-maily, pozvánky a obnova hesla
+
+Účty nemají hesla přidělená správcem. Nový uživatel dostane **pozvánku** a heslo si nastaví sám;
+zapomenuté heslo si obnoví odkazem *Zapomněli jste heslo?*.
+
+| | pozvánka | obnova hesla |
+|---|---|---|
+| Platnost | `NOQ_INVITATION_EXPIRE_HOURS` (24 h) | `NOQ_PASSWORD_RESET_EXPIRE_MINUTES` (60 min) |
+| Token v databázi (jen hash) | `invitation_tokens` | `password_reset_tokens` |
+| Použití | jednou | jednou |
+
+**SMTP** nastavte standardními proměnnými Laravelu (`MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`,
+`MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`). Funguje i jiný transport Laravelu
+(`sendmail`, `ses`, `postmark`, `resend`; poslední tři vyžadují příslušný Composer balíček).
+Odkazy se skládají výhradně z `APP_URL`, proto musí být správně. E-maily se posílají hned
+(bez fronty úloh), aby se token nikdy neuložil do databáze.
+
+**Bez SMTP** nechte `MAIL_MAILER=array`. Aplikace nic neposílá a správce odkaz zkopíruje
+a předá majiteli účtu sám. Mimo `NOQ_INSTANCE=local` se transport `log`, `array` ani složený
+transport obsahující log nikdy nepoužije, aby odkazy neskončily v logu. Starší instalace
+s `MAIL_MAILER=log` se tedy chovají jako instalace bez SMTP.
+
+Správce vidí u účtu stav posledního e-mailu (odesláno / selhalo / neodesílá se) a může ho
+zopakovat. „Odesláno“ znamená, že zprávu převzal poštovní server, ne že dorazila do schránky.
+
+**Nouzová obnova** (potřebuje přístup na server, funguje bez SMTP):
+
+```sh
+php artisan noq:reset-password <e-mail> [--activate]          # dočasné heslo, nutná změna po přihlášení
+php artisan noq:reset-password <e-mail> --link [--activate]   # jednorázový odkaz
+```
+
 ## Testovací účty pro vyučující a oponenta (staging)
 
-V administraci *Uživatelé → Nový účet*, nebo `php artisan noq:create-user ucitel@example.cz "Jméno"`.
-Dočasné heslo se zobrazí jen jednou a musí se změnit při prvním přihlášení. Práva k frontám
-přidělte na detailu účtu. SMTP není potřeba; zapomenuté heslo resetuje superadministrátor
-v administraci, nebo `php artisan noq:reset-password <e-mail> [--activate]`.
+V administraci *Uživatelé → Nový účet*, nebo `php artisan noq:create-user ucitel@example.cz "Jméno" [--link]`.
+Účet čeká na aktivaci; pokud e-mail nelze odeslat, zobrazí se jednorázový odkaz. Práva k frontám
+přidělte na detailu účtu.
 
 ## Demo
 

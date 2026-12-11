@@ -24,7 +24,8 @@ final class DemoReset
     private const array TABLES = [
         'queue_entry_status_changes', 'queue_entries', 'queue_sessions', 'role_assignments',
         'service_points', 'queue_opening_hours', 'virtual_queues', 'audit_logs', 'sessions',
-        'password_reset_tokens', 'jobs', 'job_batches', 'failed_jobs', 'users',
+        'password_reset_tokens', 'invitation_tokens',
+        'jobs', 'job_batches', 'failed_jobs', 'users',
     ];
 
     public function __construct(private readonly SampleData $sampleData) {}

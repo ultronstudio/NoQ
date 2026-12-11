@@ -31,9 +31,9 @@ class SampleDataCommand extends Command
 
         $accounts = DB::transaction(function () use ($users, $sampleData): array {
             $accounts = [
-                $users->create('Ukázkový vlastník', 'vlastnik@noq.example'),
-                $users->create('Ukázkový vedoucí', 'vedouci@noq.example'),
-                $users->create('Ukázkový pracovník', 'prepazka@noq.example'),
+                $users->createWithTemporaryPassword('Ukázkový vlastník', 'vlastnik@noq.example'),
+                $users->createWithTemporaryPassword('Ukázkový vedoucí', 'vedouci@noq.example'),
+                $users->createWithTemporaryPassword('Ukázkový pracovník', 'prepazka@noq.example'),
             ];
 
             $sampleData->create($accounts[0][0], $accounts[1][0], $accounts[2][0]);

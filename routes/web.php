@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AccountLinkPurpose;
+use App\Http\Controllers\AccountLinkController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DemoLoginController;
 use App\Http\Controllers\FirstSetupController;
@@ -18,6 +20,28 @@ Route::get('/q/{virtualQueue:public_id}', [PublicQueueController::class, 'show']
 
 Route::get('/first-setup', [FirstSetupController::class, 'show'])
     ->name('setup.show');
+
+// "Forgot password" and the one-time links. Fortify's own password routes stay
+// disabled: they tell the visitor whether an account exists.
+Route::get('/forgot-password', [AccountLinkController::class, 'request'])
+    ->name('password.request');
+
+Route::middleware('throttle:30,1')->group(function () {
+    foreach (AccountLinkPurpose::cases() as $purpose) {
+        $prefix = $purpose === AccountLinkPurpose::Invitation ? '/invitation' : '/reset-password';
+
+        Route::get($prefix.'/{userId}/{token}', [AccountLinkController::class, 'open'])
+            ->whereNumber('userId')
+            ->where('token', '[a-f0-9]{64}')
+            ->defaults('purpose', $purpose->value)
+            ->name($purpose->openRoute());
+
+        Route::get($prefix.'/{userId}', [AccountLinkController::class, 'show'])
+            ->whereNumber('userId')
+            ->defaults('purpose', $purpose->value)
+            ->name($purpose->formRoute());
+    }
+});
 
 // Answers 404 everywhere except on the demo instance.
 Route::post('/demo/login/{role}', [DemoLoginController::class, 'store'])

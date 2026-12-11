@@ -71,6 +71,10 @@
         </button>
     </form>
 
+    <p class="text-center mt-3 mb-0">
+        <a href="{{ route('password.request') }}">Zapomněli jste heslo?</a>
+    </p>
+
     <p class="auth-form__access">
         Přístupové údaje poskytuje správce systému.
     </p>

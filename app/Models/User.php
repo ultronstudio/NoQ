@@ -3,7 +3,10 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\AccountLinkPurpose;
+use App\Enums\AccountMailStatus;
 use App\Enums\Role;
+use App\Notifications\AccountLinkNotification;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -13,6 +16,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use SensitiveParameter;
 
 /**
  * @property int $id
@@ -23,6 +27,11 @@ use Illuminate\Support\Str;
  * @property bool $is_super_admin
  * @property Carbon|null $deactivated_at
  * @property bool $must_change_password
+ * @property bool $activation_pending
+ * @property bool $password_reset_required
+ * @property bool $account_link_handed_over
+ * @property AccountMailStatus|null $account_mail_status
+ * @property Carbon|null $account_mail_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -50,12 +59,37 @@ class User extends Authenticatable
             'is_super_admin' => 'boolean',
             'deactivated_at' => 'datetime',
             'must_change_password' => 'boolean',
+            'activation_pending' => 'boolean',
+            'password_reset_required' => 'boolean',
+            'account_link_handed_over' => 'boolean',
+            'account_mail_status' => AccountMailStatus::class,
+            'account_mail_at' => 'datetime',
         ];
     }
 
     public function isActive(): bool
     {
         return $this->deactivated_at === null;
+    }
+
+    /**
+     * Not deactivated, activated by invitation and not waiting for a forced reset.
+     */
+    public function canSignIn(): bool
+    {
+        return $this->isActive() && ! $this->activation_pending && ! $this->password_reset_required;
+    }
+
+    /**
+     * Should anything use Laravel's broker directly, the link is still built
+     * from APP_URL and sent with the NoQ template.
+     */
+    public function sendPasswordResetNotification(#[SensitiveParameter] $token): void
+    {
+        $url = rtrim(config()->string('app.url'), '/')
+            .route(AccountLinkPurpose::PasswordReset->openRoute(), ['userId' => $this->id, 'token' => $token], absolute: false);
+
+        $this->notifyNow(new AccountLinkNotification(AccountLinkPurpose::PasswordReset, $url));
     }
 
     /**

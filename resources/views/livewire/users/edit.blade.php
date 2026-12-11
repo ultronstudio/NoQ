@@ -1,18 +1,11 @@
 <div>
     <div class="d-flex align-items-center gap-2 flex-wrap mt-1 mb-4">
         <h1 class="h2 mb-0 text-break">{{ $user->name }}</h1>
-        <span class="badge {{ $user->isActive() ? 'text-bg-success' : 'text-bg-secondary' }}">
-            {{ $user->isActive() ? 'Aktivní' : 'Deaktivovaný' }}
-        </span>
+        <x-account-status :user="$user" />
         @if ($user->is_super_admin) <span class="badge text-bg-primary">Superadministrátor</span> @endif
     </div>
 
-    @if ($temporaryPassword)
-        <div class="alert alert-success" role="alert">
-            Nové dočasné heslo: <code class="user-select-all">{{ $temporaryPassword }}</code>
-            <div class="small">Zobrazí se jen jednou.</div>
-        </div>
-    @endif
+    <x-hand-over-link :url="$handOverUrl" />
 
     <div class="row g-4">
         <div class="col-lg-6">
@@ -41,6 +34,22 @@
                 <div class="card-body">
                     <h2 class="h6 mb-3">Heslo, přístup a oprávnění</h2>
 
+                    @if ($user->activation_pending && $user->isActive())
+                        <p class="small mb-2">
+                            @if ($invitationExpiresAt)
+                                Pozvánka platí do {{ $invitationExpiresAt->setTimezone(config('noq.default_timezone'))->format('j. n. Y H:i') }}.
+                            @else
+                                Pozvánka není platná. Pošlete novou.
+                            @endif
+                        </p>
+                    @endif
+
+                    @if ($user->account_mail_status)
+                        <p class="small {{ $user->account_mail_status === \App\Enums\AccountMailStatus::Sent ? 'text-body-secondary' : 'text-danger' }}">
+                            {{ $user->account_mail_status->label() }}
+                        </p>
+                    @endif
+
                     @if ($isProtected)
                         <p class="small text-body-secondary mb-0">Demonstrační účet nelze měnit.</p>
                     @elseif ($isSelf)
@@ -51,8 +60,18 @@
                         @error('currentPassword') <div class="text-danger small mb-2">{{ $message }}</div> @enderror
 
                         <div class="d-flex flex-wrap gap-2 mb-3">
-                            <x-confirm-button action="resetPassword()" class="btn-sm btn-outline-secondary" title="Resetovat heslo?"
-                                text="Stávající heslo přestane platit a uživatel bude odhlášen." confirm="Resetovat">Resetovat heslo</x-confirm-button>
+                            @if ($user->activation_pending)
+                                @if ($user->isActive())
+                                    <button type="button" class="btn btn-sm btn-outline-primary" wire:click="resendInvitation" wire:loading.attr="disabled">Odeslat pozvánku znovu</button>
+                                    <x-confirm-button action="handOverInvitation()" class="btn-sm btn-outline-secondary" title="Zobrazit odkaz pozvánky?"
+                                        text="Vznikne nový odkaz, dříve odeslaný přestane platit. Kdo ho má, nastaví heslo k účtu." confirm="Zobrazit">Zobrazit odkaz k předání</x-confirm-button>
+                                    <x-reason-button method="revokeInvitation" class="btn-sm btn-outline-danger" title="Zneplatnit pozvánku?"
+                                        text="Odkaz přestane fungovat, účet zůstane neaktivovaný." :reasons="\App\Support\Reasons::ACCESS" confirm="Zneplatnit">Zneplatnit pozvánku</x-reason-button>
+                                @endif
+                            @elseif ($user->isActive())
+                                <x-confirm-button action="resetPassword()" class="btn-sm btn-outline-secondary" title="Vynutit reset hesla?"
+                                    text="Stávající heslo přestane platit a uživatel bude odhlášen. Dostane odkaz pro nastavení nového." confirm="Resetovat">Resetovat heslo</x-confirm-button>
+                            @endif
 
                             @if ($user->is_super_admin)
                                 <x-reason-button method="revokeSuperAdmin" class="btn-sm btn-outline-danger" title="Odebrat superadmina?"

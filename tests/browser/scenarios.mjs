@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 // The scenarios run by e2e.mjs. Steps build on each other, in the order a real operation would.
 
@@ -16,7 +17,19 @@ export default async function (t) {
         where coalesce(s.ticket_prefix, '#') || e.number = ? order by e.id desc limit 1`, label)[0];
     const ageCall = (label, seconds) => exec(`update queue_entry_status_changes set created_at = datetime('now', ?) where to_status = 'called' and queue_entry_id = ?`,
         `-${seconds} seconds`, entry(label).id);
-    const temp = {};
+    const links = {};
+    // Staging has no mail server here, so the administrator is shown the link to hand over.
+    const shownLink = async () => {
+        await admin.waitFor(`!!document.querySelector('#hand-over-link')`);
+        return new URL(await admin.js(`document.querySelector('#hand-over-link').value`)).pathname;
+    };
+    const choosePassword = async (actor, path, password) => {
+        await actor.goto(path);
+        await actor.fill('#password', password);
+        await actor.fill('#password_confirmation', password);
+        await actor.js(`document.querySelector('#password').form.querySelector('button[type=submit]').click()`);
+        await actor.waitFor(`location.pathname === '/login'`);
+    };
     const people = {
         owner: ['Olga Vlastníková', 'vlastnik@noq.example'],
         lead: ['Viktor Vedoucí', 'vedouci@noq.example'],
@@ -65,21 +78,21 @@ export default async function (t) {
     // ------------------------------------------------------------------- users
     setGroup('uživatelé');
 
-    await step('správce vytvoří pět účtů s dočasným heslem', async () => {
+    await step('správce pozve pět účtů a dostane jednorázové odkazy', async () => {
         await admin.goto('/users');
         for (const [key, [name, email]] of Object.entries(people)) {
             await admin.fill('input[aria-label="Jméno"]', name);
             await admin.fill('input[aria-label="E-mail"]', email);
-            await admin.click('Vytvořit účet');
-            await admin.waitFor(`document.querySelector('.alert-success strong')?.textContent === ${JSON.stringify(email)}`);
-            temp[key] = await admin.js(`document.querySelector('.alert-success code').textContent`);
+            await admin.click('Pozvat uživatele');
+            await admin.waitFor(`document.querySelector('.alert strong')?.textContent === ${JSON.stringify(email)}`);
+            links[key] = await shownLink();
         }
     });
 
     await step('duplicitní e-mail se odmítne', async () => {
         await admin.fill('input[aria-label="Jméno"]', 'Jiný');
         await admin.fill('input[aria-label="E-mail"]', 'PRVNI@noq.example');
-        await admin.click('Vytvořit účet');
+        await admin.click('Pozvat uživatele');
         await admin.see('Účet s tímto e-mailem už existuje');
     });
 
@@ -111,14 +124,14 @@ export default async function (t) {
 
     const owner = await Actor.create('owner', app);
 
-    await step('dočasné heslo vede jen na změnu hesla', async () => {
-        await owner.login(people.owner[1], temp.owner);
-        await owner.waitFor(`location.pathname === '/account/password'`);
-        await owner.goto('/dashboard');
-        expect(await owner.path() === '/account/password', 'dashboard byl dostupný');
-        await owner.changeTemporaryPassword('uplne-spatne', NEW_PASSWORD);
-        await owner.see('Současné heslo není správné');
-        await owner.changeTemporaryPassword(temp.owner, NEW_PASSWORD);
+    await step('pozvaný si přes odkaz nastaví heslo a odkaz podruhé neplatí', async () => {
+        await owner.goto(links.owner);
+        expect(!(await owner.path()).includes(links.owner.split('/').pop()), 'token zůstal v adrese');
+        await choosePassword(owner, links.owner, NEW_PASSWORD);
+        await owner.see('Účet je aktivovaný');
+        await owner.goto(links.owner);
+        await owner.see('Odkaz je neplatný');
+        await owner.login(people.owner[1], NEW_PASSWORD);
         await owner.waitFor(`location.pathname === '/dashboard'`);
     });
 
@@ -255,9 +268,8 @@ export default async function (t) {
 
     await step('pracovníci a vedoucí si nastaví hesla', async () => {
         for (const [actor, key] of [[w1, 'w1'], [w2, 'w2'], [lead, 'lead']]) {
-            await actor.login(people[key][1], temp[key]);
-            await actor.waitFor(`location.pathname === '/account/password'`);
-            await actor.changeTemporaryPassword(temp[key], NEW_PASSWORD);
+            await choosePassword(actor, links[key], NEW_PASSWORD);
+            await actor.login(people[key][1], NEW_PASSWORD);
             await actor.waitFor(`location.pathname === '/dashboard'`);
         }
     });
@@ -492,13 +504,14 @@ export default async function (t) {
         await admin.fill('#currentPassword', PASSWORD);
         await admin.click('Resetovat heslo');
         await admin.confirm();
-        await admin.see('Nové dočasné heslo');
-        const fresh = await admin.js(`document.querySelector('.alert-success code').textContent`);
+        const link = await shownLink();
         await lead.goto('/dashboard');
         expect(await lead.path() === '/login', 'stará relace běží dál');
-        await lead.login(people.lead[1], fresh);
-        await lead.waitFor(`location.pathname === '/account/password'`);
-        await lead.changeTemporaryPassword(fresh, NEW_PASSWORD);
+        await lead.login(people.lead[1], NEW_PASSWORD);
+        await lead.see('přihlašovací údaje nejsou správné');
+        await choosePassword(lead, link, NEW_PASSWORD);
+        await lead.login(people.lead[1], NEW_PASSWORD);
+        await lead.waitFor(`location.pathname === '/dashboard'`);
     });
 
     await step('přidělení a odebrání superadmina', async () => {
@@ -697,6 +710,42 @@ export default async function (t) {
     await app.stop();
 
     // -------------------------------------------------------------------- demo
+    // ---------------------------------------------------------------- password
+    setGroup('obnova hesla');
+    // A local instance may "send" through the log mailer, which stands in for a mailbox here.
+    const mail = instance('local', 8125, { MAIL_MAILER: 'log' });
+    mail.artisan('migrate', '--force');
+    const invitation = new URL(mail.artisan('noq:create-user', 'zapomnetlivy@noq.example', 'Zdena Zapomětlivá', '--link').match(/https?:\/\/\S+/)[0]).pathname;
+    await mail.start();
+    const forgetful = await Actor.create('forgetful', mail);
+    const setPassword = async (path, password) => {
+        await forgetful.goto(path);
+        await forgetful.fill('#password', password);
+        await forgetful.fill('#password_confirmation', password);
+        await forgetful.js(`document.querySelector('#password').form.querySelector('button[type=submit]').click()`);
+        await forgetful.waitFor(`location.pathname === '/login'`);
+    };
+
+    await step('zapomenuté heslo: e-mail odejde po odpovědi a odkaz z něj funguje', async () => {
+        await setPassword(invitation, PASSWORD);
+        mail.artisan('noq:super-admin', 'zapomnetlivy@noq.example'); // completes the installation
+        await forgetful.goto('/login');
+        await forgetful.click('Zapomněli jste heslo?');
+        await forgetful.fill('#email', 'zapomnetlivy@noq.example');
+        await forgetful.click('Poslat odkaz');
+        await forgetful.see('poslali jsme na ni odkaz');
+
+        let link;
+        for (let i = 0; i < 50 && !link; i++) {
+            await sleep(200);
+            link = readFileSync(mail.log, 'utf8').replace(/=\r?\n/g, '').match(/\/reset-password\/\d+\/[a-f0-9]{64}/)?.[0];
+        }
+        expect(link, 'e-mail s odkazem se neobjevil');
+        await setPassword(link, NEW_PASSWORD);
+        await forgetful.login('zapomnetlivy@noq.example', NEW_PASSWORD);
+        await forgetful.waitFor(`location.pathname === '/dashboard'`);
+    });
+
     setGroup('demo');
     const demo = instance('demo', 8124, { NOQ_DEMO_RESET_ENABLED: 'true', NOQ_DEMO_PASSWORD: PASSWORD });
     demo.artisan('migrate', '--force');

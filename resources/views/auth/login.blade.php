@@ -40,6 +40,10 @@
         </div>
     @endif
 
+    @if (session('status'))
+        <div class="alert alert-success" role="status">{{ session('status') }}</div>
+    @endif
+
     @if (app(\App\Support\InstallationState::class)->isCompleted())
         <livewire:auth.login />
     @else

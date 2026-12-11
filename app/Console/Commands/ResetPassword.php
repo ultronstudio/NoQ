@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
+use App\Enums\AccountLinkPurpose;
 use App\Exceptions\UserAdministrationException;
 use App\Models\User;
 use Illuminate\Console\Command;
@@ -13,11 +15,13 @@ use Illuminate\Support\Str;
  */
 class ResetPassword extends Command
 {
-    protected $signature = 'noq:reset-password {email} {--activate : Also reactivate a deactivated account}';
+    protected $signature = 'noq:reset-password {email}
+        {--activate : Also reactivate a deactivated account}
+        {--link : Print a one-time link instead of a temporary password}';
 
-    protected $description = 'Set a one-time temporary password for an account';
+    protected $description = 'Emergency access recovery for an account';
 
-    public function handle(UserAdministration $users): int
+    public function handle(UserAdministration $users, AccountLinks $links): int
     {
         $user = User::query()->where('email', Str::lower((string) $this->argument('email')))->first();
 
@@ -28,18 +32,25 @@ class ResetPassword extends Command
         }
 
         try {
-            $password = $users->resetPassword($user);
+            if ($this->option('activate')) {
+                $users->activate($user);
+            }
+
+            if ($this->option('link')) {
+                // The old password keeps working until the link is used, so this
+                // also recovers the only administrator.
+                $purpose = $user->activation_pending ? AccountLinkPurpose::Invitation : AccountLinkPurpose::PasswordReset;
+
+                $this->info("Jednorázový odkaz pro {$user->email} (zobrazí se jen teď): ".$links->handOver($user, $purpose));
+            } else {
+                $password = $users->resetPassword($user);
+                $this->info("Dočasné heslo pro {$user->email} (zobrazí se jen teď): {$password}");
+            }
         } catch (UserAdministrationException $e) {
             $this->error($e->getMessage());
 
             return self::FAILURE;
         }
-
-        if ($this->option('activate')) {
-            $users->activate($user);
-        }
-
-        $this->info("Dočasné heslo pro {$user->email} (zobrazí se jen teď): {$password}");
 
         return self::SUCCESS;
     }

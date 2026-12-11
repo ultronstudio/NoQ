@@ -3,9 +3,13 @@
 namespace App\Livewire\Users;
 
 use App\Actions\Access\AssignRole;
+use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
+use App\Enums\AccountLinkPurpose;
+use App\Enums\AccountMailStatus;
 use App\Enums\AuditAction;
 use App\Enums\Role;
+use App\Livewire\Concerns\ConfirmsActorPassword;
 use App\Livewire\Concerns\Notifies;
 use App\Models\AuditLog;
 use App\Models\RoleAssignment;
@@ -13,22 +17,20 @@ use App\Models\User;
 use App\Models\VirtualQueue;
 use App\Support\DemoGuard;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * One account: profile, password reset, activation, global and delegated
- * permissions, removal. Super admin only; operations that hand out access
- * additionally require the acting admin's own password.
+ * One account: profile, invitation, password reset, activation, global and
+ * delegated permissions, removal. Super admin only; operations that hand out
+ * access additionally require the acting admin's own password. Nobody ever
+ * sees or sets another person's password.
  */
 class Edit extends Component
 {
-    use Notifies;
+    use ConfirmsActorPassword, Notifies;
 
     #[Locked]
     public int $userId;
@@ -37,15 +39,16 @@ class Edit extends Component
 
     public string $email = '';
 
-    public string $currentPassword = '';
-
     public ?int $queueId = null;
 
     public string $role = '';
 
     public ?int $servicePointId = null;
 
-    protected ?string $temporaryPassword = null;
+    /**
+     * Protected, so the one-time link is rendered once and never reaches the snapshot.
+     */
+    protected ?string $handOverUrl = null;
 
     public function mount(User $user): void
     {
@@ -72,18 +75,77 @@ class Edit extends Component
             'email.unique' => 'Účet s tímto e-mailem už existuje.',
         ]);
 
-        $this->attempt(fn () => $users->update($user, $this->name, $this->email), 'Údaje byly uloženy.');
+        // Whoever controls the e-mail address can take the account over.
+        $previous = $user->email;
+        $emailChanged = $this->email !== $previous;
+
+        if ($emailChanged) {
+            $this->confirmActorPassword();
+        }
+
+        if ($this->attempt(fn () => $users->update($user, $this->name, $this->email), 'Údaje byly uloženy.') && $emailChanged) {
+            AuditLog::record(auth()->user(), AuditAction::EmailChanged, "{$previous} -> {$user->email}", 'Úprava účtu správcem.');
+        }
     }
 
-    public function resetPassword(UserAdministration $users): void
+    public function resetPassword(UserAdministration $users, AccountLinks $links): void
     {
         $user = $this->target();
         abort_if($user->is(auth()->user()), 403, 'Vlastní heslo změňte v nastavení účtu.');
         $this->confirmActorPassword();
 
-        $this->attempt(function () use ($users, $user): void {
-            $this->temporaryPassword = $users->resetPassword($user);
+        $this->attempt(function () use ($users, $links, $user): void {
+            $users->forcePasswordReset($user);
+            AuditLog::record(auth()->user(), AuditAction::PasswordResetForced, $user->email, 'Vynuceno správcem.');
+
+            $delivery = $links->send($user, AccountLinkPurpose::PasswordReset, handOverIfUndelivered: true, forced: true);
+            $this->handOverUrl = $delivery->url;
+            $this->notifySuccess('Staré heslo přestalo platit. '.$delivery->status->label());
         });
+    }
+
+    public function resendInvitation(AccountLinks $links): void
+    {
+        $user = $this->target();
+
+        if (! $this->assertMailNotFlooded($user->id)) {
+            return;
+        }
+
+        $this->attempt(function () use ($links, $user): void {
+            $delivery = $links->send($user, AccountLinkPurpose::Invitation);
+            AuditLog::record(auth()->user(), AuditAction::InvitationSent, $user->email, 'Opětovné odeslání.');
+
+            if ($delivery->status === AccountMailStatus::Sent) {
+                $this->notifySuccess($delivery->status->label());
+            } else {
+                $this->notifyError($delivery->status->label());
+            }
+        });
+    }
+
+    public function handOverInvitation(AccountLinks $links): void
+    {
+        $user = $this->target();
+        $this->confirmActorPassword();
+
+        $this->attempt(function () use ($links, $user): void {
+            $this->handOverUrl = $links->handOver($user, AccountLinkPurpose::Invitation);
+            AuditLog::record(auth()->user(), AuditAction::InvitationLinkHandedOver, $user->email, 'Ruční předání odkazu.');
+        });
+    }
+
+    public function revokeInvitation(string $reason, UserAdministration $users): void
+    {
+        $user = $this->target();
+
+        if (($reason = $this->requiredReason($reason)) === null) {
+            return;
+        }
+
+        if ($this->attempt(fn () => $users->revokeInvitation($user), 'Pozvánka byla zneplatněna.')) {
+            AuditLog::record(auth()->user(), AuditAction::InvitationRevoked, $user->email, $reason);
+        }
     }
 
     public function deactivate(string $reason, UserAdministration $users): void
@@ -187,25 +249,6 @@ class Edit extends Component
         $this->servicePointId = null;
     }
 
-    private function confirmActorPassword(): void
-    {
-        $key = 'noq:confirm-password:'.auth()->id();
-        $password = $this->currentPassword;
-        $this->reset('currentPassword');
-
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            throw ValidationException::withMessages(['currentPassword' => 'Příliš mnoho pokusů. Zkuste to za minutu.']);
-        }
-
-        if (! Hash::check($password, auth()->user()->password)) {
-            RateLimiter::hit($key, 60);
-
-            throw ValidationException::withMessages(['currentPassword' => 'Zadejte správné heslo svého účtu.']);
-        }
-
-        RateLimiter::clear($key);
-    }
-
     private function target(): User
     {
         $this->authorize('manage', User::class);
@@ -213,7 +256,7 @@ class Edit extends Component
         return User::query()->findOrFail($this->userId);
     }
 
-    public function render(UserAdministration $users, DemoGuard $demo): View
+    public function render(UserAdministration $users, DemoGuard $demo, AccountLinks $links): View
     {
         $user = $this->target()->load([
             'virtualQueues' => fn ($query) => $query->orderBy('name'),
@@ -225,12 +268,13 @@ class Edit extends Component
             'user' => $user,
             'isSelf' => $user->is(auth()->user()),
             'isProtected' => $demo->protects($user),
-            'canGrantSuperAdmin' => $user->isActive() && ! $demo->active(),
+            'canGrantSuperAdmin' => $user->isActive() && ! $user->activation_pending && ! $demo->active(),
             'hasHistory' => $users->hasHistory($user),
             'queues' => VirtualQueue::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
             'servicePoints' => $this->queueId === null ? collect() : VirtualQueue::query()->find($this->queueId)
                 ?->servicePoints()->whereNull('archived_at')->orderBy('sort_order')->get() ?? collect(),
-            'temporaryPassword' => $this->temporaryPassword,
+            'handOverUrl' => $this->handOverUrl,
+            'invitationExpiresAt' => $user->activation_pending ? $links->expiresAt($user, AccountLinkPurpose::Invitation) : null,
         ]);
     }
 }

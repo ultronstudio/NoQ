@@ -5,6 +5,7 @@ namespace App\Actions\Users;
 use App\Exceptions\UserAdministrationException;
 use App\Models\User;
 use App\Support\DemoGuard;
+use App\Support\Sessions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -17,17 +18,88 @@ use Illuminate\Support\Str;
  * - accounts with history are deactivated, never deleted,
  * - demo accounts stay usable.
  *
- * No e-mail is needed: new and reset accounts get a temporary password that
- * is shown once and must be changed at the first login.
+ * People choose their own passwords through one-time links (see AccountLinks).
+ * Temporary passwords remain only for the command line: emergency recovery and
+ * sample data, where no administrator of the application is involved.
  */
 final class UserAdministration
 {
-    public function __construct(private readonly DemoGuard $demo) {}
+    public function __construct(
+        private readonly DemoGuard $demo,
+        private readonly AccountLinks $links,
+    ) {}
 
     /**
+     * A new account waiting for its owner to accept the invitation. Nobody
+     * knows its password; sending the invitation is a separate step.
+     */
+    public function invite(string $name, string $email): User
+    {
+        $this->demo->assertUserAllowed();
+
+        $user = new User;
+        $user->forceFill([
+            'name' => trim($name),
+            'email' => Str::lower(trim($email)),
+            'password' => Str::random(64),
+            'activation_pending' => true,
+        ])->save();
+
+        return $user;
+    }
+
+    /**
+     * Invalidates the outstanding invitation; the account stays inactive.
+     */
+    public function revokeInvitation(User $user): void
+    {
+        $this->demo->assertAccountChangeable($user);
+
+        if (! $user->activation_pending) {
+            throw new UserAdministrationException('Účet už je aktivovaný.');
+        }
+
+        DB::transaction(function () use ($user): void {
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            $this->links->revoke($user);
+            $user->forceFill(['account_mail_status' => null, 'account_mail_at' => null])->save();
+        });
+    }
+
+    /**
+     * The old password stops working immediately and every session ends. The
+     * caller then sends or hands over a reset link.
+     */
+    public function forcePasswordReset(User $user): void
+    {
+        $this->demo->assertAccountChangeable($user);
+
+        if (! $user->isActive() || $user->activation_pending) {
+            throw new UserAdministrationException('Reset hesla je možný jen u aktivovaného a nedeaktivovaného účtu.');
+        }
+
+        DB::transaction(function () use ($user): void {
+            $this->assertNotLastSuperAdmin($user);
+
+            $user->forceFill([
+                'password' => Str::random(64),
+                'password_reset_required' => true,
+                'must_change_password' => false,
+                'remember_token' => Str::random(60),
+            ])->save();
+
+            $this->links->revoke($user);
+            Sessions::end($user);
+        });
+    }
+
+    /**
+     * Command line only (sample data).
+     *
      * @return array{0: User, 1: string} The account and its temporary password.
      */
-    public function create(string $name, string $email): array
+    public function createWithTemporaryPassword(string $name, string $email): array
     {
         $this->demo->assertUserAllowed();
 
@@ -48,9 +120,30 @@ final class UserAdministration
     {
         $this->demo->assertAccountChangeable($user);
 
-        $user->forceFill(['name' => trim($name), 'email' => Str::lower(trim($email))])->save();
+        $email = Str::lower(trim($email));
+        $changed = $email !== $user->email;
+
+        DB::transaction(function () use ($user, $name, $email, $changed): void {
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if ($changed) {
+                // Links sent to the old address must not work for the new one.
+                $this->links->revoke($user);
+                $user->forceFill(['email_verified_at' => null, 'account_mail_status' => null, 'account_mail_at' => null]);
+            }
+
+            $user->forceFill(['name' => trim($name), 'email' => $email])->save();
+
+            if ($changed) {
+                $this->links->revoke($user);
+            }
+        });
     }
 
+    /**
+     * Emergency recovery from the command line: a temporary password that must
+     * be changed at the first login.
+     */
     public function resetPassword(User $user): string
     {
         $this->demo->assertAccountChangeable($user);
@@ -60,10 +153,13 @@ final class UserAdministration
         $user->forceFill([
             'password' => $password,
             'must_change_password' => true,
+            'activation_pending' => false,
+            'password_reset_required' => false,
             'remember_token' => Str::random(60),
         ])->save();
 
-        $this->endSessions($user);
+        $this->links->revoke($user);
+        Sessions::end($user);
 
         return $password;
     }
@@ -77,6 +173,8 @@ final class UserAdministration
             'must_change_password' => false,
             'remember_token' => Str::random(60),
         ])->save();
+
+        $this->links->revoke($user);
     }
 
     public function deactivate(User $user, ?User $actor): void
@@ -88,7 +186,8 @@ final class UserAdministration
             $this->assertNotLastSuperAdmin($user);
 
             $user->forceFill(['deactivated_at' => now(), 'remember_token' => Str::random(60)])->save();
-            $this->endSessions($user);
+            $this->links->revoke($user);
+            Sessions::end($user);
         });
     }
 
@@ -109,7 +208,8 @@ final class UserAdministration
                 throw new UserAdministrationException('Účet vlastní fronty nebo má provozní historii, proto ho nelze odstranit. Deaktivujte ho.');
             }
 
-            $this->endSessions($user);
+            $this->links->revoke($user);
+            Sessions::end($user);
             $user->delete();
         });
     }
@@ -125,6 +225,10 @@ final class UserAdministration
 
             if (! $user->isActive()) {
                 throw new UserAdministrationException('Deaktivovanému účtu nelze přidělit oprávnění.');
+            }
+
+            if ($user->activation_pending) {
+                throw new UserAdministrationException('Účet ještě nebyl aktivován.');
             }
         }
 
@@ -154,9 +258,12 @@ final class UserAdministration
      */
     private function assertNotLastSuperAdmin(User $user): void
     {
+        // Only accounts that can really sign in keep the installation manageable.
         $activeAdmins = User::query()
             ->where('is_super_admin', true)
             ->whereNull('deactivated_at')
+            ->where('activation_pending', false)
+            ->where('password_reset_required', false)
             ->orderBy('id')
             ->lockForUpdate()
             ->pluck('id');
@@ -170,17 +277,6 @@ final class UserAdministration
     {
         if ($actor !== null && $actor->is($user)) {
             throw new UserAdministrationException('Tuto operaci nelze provést na vlastním účtu.');
-        }
-    }
-
-    private function endSessions(User $user): void
-    {
-        // Other drivers are covered by the AuthenticateSession and EnsureAccountIsActive middleware.
-        if (config('session.driver') === 'database') {
-            DB::connection(config('session.connection'))
-                ->table(config()->string('session.table'))
-                ->where('user_id', $user->id)
-                ->delete();
         }
     }
 

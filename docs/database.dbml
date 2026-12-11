@@ -6,7 +6,7 @@ Project NoQ {
     a E-R diagram maturitního projektu.
 
     Záměrně nejsou zahrnuty technické tabulky frameworku Laravel
-    (cache, sessions, jobs, failed_jobs, password_reset_tokens, migrations apod.),
+    (cache, sessions, jobs, failed_jobs, password_reset_tokens, invitation_tokens, migrations apod.),
     protože nepopisují vlastní datový model aplikace NoQ.
   '''
 }
@@ -19,6 +19,12 @@ Table users {
   is_super_admin boolean [not null, default: false]
   deactivated_at timestamp [note: 'NULL = aktivní účet.']
   must_change_password boolean [not null, default: false]
+  email_verified_at timestamp [note: 'Odkaz prošel jen e-mailem.']
+  activation_pending boolean [not null, default: false, note: 'Pozvaný, ještě nenastavil heslo.']
+  password_reset_required boolean [not null, default: false]
+  account_link_handed_over boolean [not null, default: false, note: 'Aktuální odkaz viděl člověk.']
+  account_mail_status varchar(16) [note: 'sent | failed | unavailable']
+  account_mail_at timestamp
   created_at timestamp
   updated_at timestamp
 

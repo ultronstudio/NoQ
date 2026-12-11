@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
@@ -37,6 +40,26 @@ class UpgradeMigrationTest extends TestCase
         @unlink($this->file);
 
         parent::tearDown();
+    }
+
+    public function test_accounts_with_a_temporary_password_keep_their_access(): void
+    {
+        $previous = array_filter(
+            glob(database_path('migrations/*.php')) ?: [],
+            fn (string $path) => basename($path) < '2026_12_11',
+        );
+        Artisan::call('migrate', ['--path' => array_values($previous), '--realpath' => true, '--force' => true]);
+
+        $hash = Hash::make('docasne-heslo');
+        DB::table('users')->insert(['id' => 1, 'name' => 'A', 'email' => 'a@example.test', 'password' => $hash, 'must_change_password' => true]);
+
+        Artisan::call('migrate', ['--force' => true]);
+
+        $user = User::query()->findOrFail(1);
+        $this->assertSame($hash, $user->password);
+        $this->assertTrue($user->must_change_password);
+        $this->assertTrue($user->canSignIn());
+        $this->assertTrue(Auth::validate(['email' => 'a@example.test', 'password' => 'docasne-heslo']));
     }
 
     public function test_existing_queues_runs_and_tickets_survive_the_upgrade(): void
