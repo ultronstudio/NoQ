@@ -75,6 +75,9 @@ Route::middleware('auth')->group(function () {
 
     Route::post('/support/exit', [PlatformController::class, 'leaveSupport'])->name('platform.support.exit');
 
+    // The address people tend to type for the platform panel.
+    Route::redirect('/admin', '/platform')->middleware('can:platform');
+
     Route::prefix('platform')->middleware('can:platform')->group(function () {
         Route::get('/', [PlatformController::class, 'index'])->name('platform.index');
         Route::get('/organizations/{organization:public_id}', [PlatformController::class, 'organization'])->name('platform.organization');

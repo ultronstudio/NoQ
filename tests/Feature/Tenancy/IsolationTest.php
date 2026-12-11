@@ -237,6 +237,13 @@ class IsolationTest extends TenancyTestCase
         Livewire::test(Edit::class, ['user' => $this->alfa->admin])->assertForbidden();
     }
 
+    public function test_the_admin_address_leads_platform_administrators_to_the_panel(): void
+    {
+        $this->get('/admin')->assertRedirect(route('login'));
+        $this->actingAs($this->alfa->admin)->get('/admin')->assertForbidden();
+        $this->actingAs($this->platform)->get('/admin')->assertRedirect('/platform');
+    }
+
     public function test_plain_members_cannot_administer_their_organization(): void
     {
         $this->actingAs($this->alfa->owner);

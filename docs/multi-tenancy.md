@@ -118,7 +118,7 @@ sám pozastaví: plánovač, a bez cronu první návštěva veřejné stránky. 
 | `/q/{public_id}` | veřejná fronta; **stávající odkazy a QR kódy se nemění** |
 | `/o/{public_id organizace}/logo` | logo; prefix `/o/` je rezervovaný pro veřejné stránky organizací |
 | `/dashboard`, `/organization/*`, `/audit-log` | administrace aktuální organizace |
-| `/platform/*` | správa platformy (účty se přesunuly z `/users` na `/platform/users`) |
+| `/platform/*` (zkratka `/admin`) | správa platformy (účty se přesunuly z `/users` na `/platform/users`) |
 
 Subdomény ani vlastní domény nejsou potřeba ani podporované. Budoucí akce, informační obrazovky,
 statistiky, volitelné funkce (`organizations.settings`) i evidence pracovní doby musí patřit
