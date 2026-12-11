@@ -39,6 +39,14 @@ jobs:
       - name: PWA tests
         run: npm run test:pwa
 
+      # The release must contain the commit, not what the setup above rewrote.
+      # Ignored files (vendor, node_modules, .env) stay and are never packaged.
+      - name: Return to a clean checkout
+        run: |
+          git status --short
+          git checkout -- .
+          git clean -fdq
+
       - name: Build and verify the release artifact
         run: scripts/build-release.sh
 
