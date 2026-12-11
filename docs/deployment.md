@@ -126,7 +126,7 @@ v administraci, nebo `php artisan noq:reset-password <e-mail> [--activate]`.
 
 ## Demo
 
-- Účty definuje `App\Support\Demo\DemoAccounts`, heslo `NOQ_DEMO_PASSWORD`; přihlašovací stránka
+- Účty definuje `App\Support\Demo\DemoAccounts`, heslo se povinně nastaví v `NOQ_DEMO_PASSWORD`; přihlašovací stránka
   nabízí přihlášení jedním kliknutím.
 - Demo účty nelze měnit, deaktivovat ani smazat, nelze přidělit superadmina, e-maily se
   neodesílají a počty účtů, front, míst, běhů a lístků jsou omezené (`config/noq.php`).

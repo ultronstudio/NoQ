@@ -38,8 +38,9 @@ return [
         // Destroying data is opt-in; being a demo instance alone is not enough.
         'reset_enabled' => (bool) env('NOQ_DEMO_RESET_ENABLED', false),
         'reset_hours' => max(1, (int) env('NOQ_DEMO_RESET_HOURS', 24)),
-        // Public on purpose: it is shown on the demo login page.
-        'password' => env('NOQ_DEMO_PASSWORD', 'DemoNoQ-2026!'),
+        // Public on purpose (shown on the demo login page), but still set per
+        // deployment rather than written into the source code.
+        'password' => env('NOQ_DEMO_PASSWORD'),
         'limits' => [
             'users' => 60,
             'queues' => 30,

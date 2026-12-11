@@ -29,6 +29,13 @@ class InstanceTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['noq.demo.password' => 'demo-'.bin2hex(random_bytes(8))]);
+    }
+
     private function useInstance(?string $name, bool $resetEnabled = true): void
     {
         config(['noq.instance' => $name, 'noq.demo.reset_enabled' => $resetEnabled]);
@@ -102,6 +109,16 @@ class InstanceTest extends TestCase
             $this->useInstance($name);
             $this->artisan('noq:demo-reset')->assertFailed();
         }
+    }
+
+    public function test_reset_needs_a_configured_demo_password(): void
+    {
+        $this->useInstance('demo');
+        config(['noq.demo.password' => null]);
+
+        $this->artisan('noq:demo-reset', ['--initialize' => true])->assertFailed();
+
+        $this->assertSame(0, User::query()->count());
     }
 
     public function test_reset_needs_to_be_enabled_explicitly(): void

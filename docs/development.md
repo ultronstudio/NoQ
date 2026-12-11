@@ -39,6 +39,7 @@ změn spusťte `php artisan migrate`.
 ```sh
 composer test            # Pint, PHPStan, PHPUnit
 npm run test:pwa
+npm run build && node tests/browser/e2e.mjs   # průchod v Chromu (HEADED=1 pro okno)
 ```
 
 Souběh na skutečném serveru (databáze se **smaže**, v názvu musí mít `concurrency`):

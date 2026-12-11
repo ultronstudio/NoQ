@@ -109,6 +109,10 @@ final class DemoReset
             throw new RuntimeException('Reset je povolen pouze s NOQ_INSTANCE=demo.');
         }
 
+        if (strlen((string) config('noq.demo.password')) < 8) {
+            throw new RuntimeException('Nastavte NOQ_DEMO_PASSWORD (alespoň 8 znaků).');
+        }
+
         if (config('noq.demo.reset_enabled') !== true) {
             throw new RuntimeException('Reset není povolen (NOQ_DEMO_RESET_ENABLED=true).');
         }

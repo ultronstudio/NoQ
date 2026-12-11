@@ -10,4 +10,4 @@
         text: @js($text),
         confirm: @js($confirm),
         reasons: @js($reasons),
-    }).then((reason) => reason && $wire.$call(@js($method), ...@js(array_values($args)), reason))">{{ $slot }}</button>
+    }).then((reason) => reason && $wire.$call(@js($method), ...@js(array_values($args)), reason).catch(() => {}))">{{ $slot }}</button>

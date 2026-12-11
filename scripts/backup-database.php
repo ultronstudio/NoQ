@@ -22,7 +22,7 @@ $file = $directory.'/db-'.date('Ymd-His');
 [$command, $environment, $target] = match ($config['driver']) {
     'sqlite' => [null, [], $file.'.sqlite'],
     'mysql', 'mariadb' => [
-        ['mysqldump', '--single-transaction', '--host='.$config['host'], '--port='.$config['port'], '--user='.$config['username'], $config['database']],
+        ['mysqldump', '--single-transaction', '--no-tablespaces', '--host='.$config['host'], '--port='.$config['port'], '--user='.$config['username'], $config['database']],
         ['MYSQL_PWD' => (string) $config['password']],
         $file.'.sql',
     ],
