@@ -57,7 +57,7 @@ class ServicePoint extends Model
             ->whereNull('service_points.archived_at')
             ->whereHas('roleAssignments', fn ($assignments) => $assignments
                 ->where('role', Role::ServicePointWorker)
-                ->whereHas('user', fn ($user) => $user->whereNull('deactivated_at')));
+                ->whereHas('user', fn ($user) => $user->whereNull('deactivated_at')->where('activation_pending', false)));
     }
 
     /**

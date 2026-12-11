@@ -39,14 +39,14 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
 
-        // Deactivated accounts cannot sign in through the Fortify endpoint either.
+        // Deactivated or not yet activated accounts cannot sign in through the Fortify endpoint either.
         Fortify::authenticateUsing(function (Request $request): ?User {
             $user = User::query()
                 ->where('email', Str::lower((string) $request->input(Fortify::username())))
                 ->whereNull('deactivated_at')
                 ->first();
 
-            return $user !== null && Hash::check((string) $request->input('password'), $user->password) ? $user : null;
+            return $user !== null && $user->canSignIn() && Hash::check((string) $request->input('password'), $user->password) ? $user : null;
         });
     }
 

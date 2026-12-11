@@ -57,6 +57,8 @@ class Login extends Component
             'email' => $this->email,
             'password' => $password,
             'deactivated_at' => null,
+            'activation_pending' => false,
+            'password_reset_required' => false,
         ], $this->remember)) {
             RateLimiter::hit($key, 60);
 

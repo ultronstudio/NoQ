@@ -16,6 +16,13 @@ enum AuditAction: string
     case UserDeactivated = 'user_deactivated';
     case UserDeleted = 'user_deleted';
     case SuperAdminRevoked = 'super_admin_revoked';
+    case InvitationSent = 'invitation_sent';
+    case InvitationLinkHandedOver = 'invitation_link_handed_over';
+    case InvitationRevoked = 'invitation_revoked';
+    case AccountActivated = 'account_activated';
+    case PasswordResetForced = 'password_reset_forced';
+    case PasswordResetCompleted = 'password_reset_completed';
+    case EmailChanged = 'email_changed';
 
     public function label(): string
     {
@@ -32,6 +39,13 @@ enum AuditAction: string
             self::UserDeactivated => 'Deaktivace účtu',
             self::UserDeleted => 'Odstranění účtu',
             self::SuperAdminRevoked => 'Odebrání superadmina',
+            self::InvitationSent => 'Vydání pozvánky',
+            self::InvitationLinkHandedOver => 'Zobrazení odkazu pozvánky',
+            self::InvitationRevoked => 'Zneplatnění pozvánky',
+            self::AccountActivated => 'Aktivace účtu',
+            self::PasswordResetForced => 'Vynucený reset hesla',
+            self::PasswordResetCompleted => 'Nastavení nového hesla',
+            self::EmailChanged => 'Změna e-mailu',
         };
     }
 }

@@ -22,6 +22,7 @@ class DemoLoginController extends Controller
         $user = User::query()
             ->where('email', DemoAccounts::ALL[$role]['email'])
             ->whereNull('deactivated_at')
+            ->where('activation_pending', false)
             ->first();
 
         abort_if($user === null, 503, 'Demonstrační data zatím nejsou připravená.');

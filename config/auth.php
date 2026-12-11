@@ -96,8 +96,17 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
+            // Minutes a password reset link works.
+            'expire' => max(5, (int) env('NOQ_PASSWORD_RESET_EXPIRE_MINUTES', 60)),
             'throttle' => 60,
+        ],
+
+        'invitations' => [
+            'provider' => 'users',
+            'table' => 'invitation_tokens',
+            // Configured in hours, stored in minutes as the broker expects.
+            'expire' => 60 * max(1, (int) env('NOQ_INVITATION_EXPIRE_HOURS', 24)),
+            'throttle' => 0,
         ],
     ],
 
