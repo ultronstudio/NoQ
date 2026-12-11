@@ -2,6 +2,8 @@
 
 namespace App\Actions\Queue;
 
+use App\Actions\Organizations\ChangeOrganizationStatus;
+use App\Enums\OrganizationStatus;
 use App\Enums\QueueSessionStatus;
 use App\Exceptions\Queue\QueueDomainException;
 use App\Models\QueueSession;
@@ -18,6 +20,17 @@ final class SyncQueueSchedule
 {
     public function __invoke(VirtualQueue $virtualQueue): void
     {
+        $organization = $virtualQueue->organization;
+
+        if (! $organization->isOperational()) {
+            // The first visit after the pilot ended stops it, with or without cron.
+            if ($organization->status === OrganizationStatus::Active) {
+                app(ChangeOrganizationStatus::class)->endExpiredPilot($organization);
+            }
+
+            return;
+        }
+
         $active = $virtualQueue->activeSession()->first();
 
         if ($active !== null) {

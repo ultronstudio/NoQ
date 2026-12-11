@@ -5,9 +5,10 @@ namespace App\Policies;
 use App\Models\User;
 
 /**
- * Gates the global user directory (/users) and account administration.
- * Only super admins; queue owners and supervisors get nothing here. The
- * invariants that apply even to super admins live in
+ * Gates the platform-wide account directory (/platform/users) and changes to
+ * accounts themselves. Platform administrators only; organization admins manage
+ * memberships, never accounts (see OrganizationPolicy). The invariants that
+ * apply even to platform administrators live in
  * App\Actions\Users\UserAdministration.
  */
 class UserPolicy

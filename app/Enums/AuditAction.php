@@ -23,6 +23,17 @@ enum AuditAction: string
     case PasswordResetForced = 'password_reset_forced';
     case PasswordResetCompleted = 'password_reset_completed';
     case EmailChanged = 'email_changed';
+    case OrganizationCreated = 'organization_created';
+    case OrganizationUpdated = 'organization_updated';
+    case OrganizationActivated = 'organization_activated';
+    case OrganizationSuspended = 'organization_suspended';
+    case OrganizationArchived = 'organization_archived';
+    case MemberAdded = 'member_added';
+    case MemberRoleChanged = 'member_role_changed';
+    case MemberRemoved = 'member_removed';
+    case SupportAccessStarted = 'support_access_started';
+    case SupportAccessEnded = 'support_access_ended';
+    case SuperAdminGranted = 'super_admin_granted';
 
     public function label(): string
     {
@@ -46,6 +57,17 @@ enum AuditAction: string
             self::PasswordResetForced => 'Vynucený reset hesla',
             self::PasswordResetCompleted => 'Nastavení nového hesla',
             self::EmailChanged => 'Změna e-mailu',
+            self::OrganizationCreated => 'Založení organizace',
+            self::OrganizationUpdated => 'Úprava organizace',
+            self::OrganizationActivated => 'Aktivace organizace',
+            self::OrganizationSuspended => 'Pozastavení organizace',
+            self::OrganizationArchived => 'Archivace organizace',
+            self::MemberAdded => 'Přidání člena',
+            self::MemberRoleChanged => 'Změna role člena',
+            self::MemberRemoved => 'Odebrání člena',
+            self::SupportAccessStarted => 'Vstup správce platformy',
+            self::SupportAccessEnded => 'Odchod správce platformy',
+            self::SuperAdminGranted => 'Přidělení superadmina',
         };
     }
 }

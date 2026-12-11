@@ -8,6 +8,8 @@ namespace App\Support\Demo;
  */
 final class DemoAccounts
 {
+    public const string ORGANIZATION_SLUG = 'demo';
+
     /**
      * @var array<string, array{email: string, name: string, label: string, description: string, super_admin: bool}>
      */
@@ -37,7 +39,7 @@ final class DemoAccounts
             'email' => 'spravce@demo.noq.example',
             'name' => 'Demo správce',
             'label' => 'Správce (superadmin)',
-            'description' => 'Správa uživatelů a všech front',
+            'description' => 'Správa platformy a demo organizace',
             'super_admin' => true,
         ],
     ];

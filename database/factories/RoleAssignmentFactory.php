@@ -26,6 +26,13 @@ class RoleAssignmentFactory extends Factory
         ];
     }
 
+    public function configure(): static
+    {
+        return $this->afterCreating(fn (RoleAssignment $assignment) => OrganizationFactory::join(
+            $assignment->virtualQueue->organization_id, $assignment->user_id,
+        ));
+    }
+
     public function queueSupervisor(): static
     {
         return $this->state(fn (array $attributes) => [
