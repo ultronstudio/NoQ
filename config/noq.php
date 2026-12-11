@@ -42,6 +42,7 @@ return [
         // deployment rather than written into the source code.
         'password' => env('NOQ_DEMO_PASSWORD'),
         'limits' => [
+            'organizations' => 5,
             'users' => 60,
             'queues' => 30,
             'service_points_per_queue' => 15,

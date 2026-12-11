@@ -1,4 +1,10 @@
 <div wire:poll.10s.visible>
+    @if ($organization === null)
+        <div class="alert alert-info" role="status">
+            Nemáte přístup k žádné aktivní organizaci. Požádejte o přidání správce, nebo je provoz vaší organizace pozastavený.
+        </div>
+    @endif
+
     <div class="card">
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-center mb-3">
@@ -6,7 +12,7 @@
                     Přehled front
                 </h2>
 
-                @can('create', \App\Models\VirtualQueue::class)
+                @can('create', [\App\Models\VirtualQueue::class, $organization])
                     <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#createQueueModal">
                         Nová fronta
                     </button>
@@ -106,7 +112,7 @@
         </div>
     </div>
 
-    @can('create', \App\Models\VirtualQueue::class)
+    @can('create', [\App\Models\VirtualQueue::class, $organization])
         <div class="modal fade" id="createQueueModal" tabindex="-1" aria-hidden="true" wire:ignore.self>
             <div class="modal-dialog">
                 <div class="modal-content">

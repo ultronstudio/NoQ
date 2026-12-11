@@ -19,7 +19,11 @@ final class ExpireCalledEntries
 {
     use TransitionsQueueEntryStatus;
 
-    public function __invoke(?QueueSession $session = null): int
+    /**
+     * @param  QueueSession|null  $session  Only this run.
+     * @param  int|null  $organizationId  Only runs of this organization.
+     */
+    public function __invoke(?QueueSession $session = null, ?int $organizationId = null): int
     {
         $deadline = now()->subMinutes(config()->integer('noq.no_show.automatic_after_minutes'));
         $expired = 0;
@@ -28,6 +32,8 @@ final class ExpireCalledEntries
             ->where('status', QueueEntryStatus::Called)
             ->when($session !== null, fn ($query) => $query->where('queue_session_id', $session->id))
             ->whereHas('session', fn ($query) => $query->where('status', '!=', QueueSessionStatus::Closed))
+            ->when($organizationId !== null, fn ($query) => $query
+                ->whereHas('session.virtualQueue', fn ($queue) => $queue->where('organization_id', $organizationId)))
             ->whereHas('statusChanges', fn ($query) => $query
                 ->where('to_status', QueueEntryStatus::Called)
                 ->where('created_at', '<=', $deadline))

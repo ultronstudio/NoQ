@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Actions\Users\UserAdministration;
 use App\Enums\Instance;
+use App\Models\Membership;
+use App\Models\Organization;
 use App\Models\VirtualQueue;
 use App\Support\Demo\SampleData;
 use Illuminate\Console\Command;
@@ -36,7 +38,13 @@ class SampleDataCommand extends Command
                 $users->createWithTemporaryPassword('Ukázkový pracovník', 'prepazka@noq.example'),
             ];
 
-            $sampleData->create($accounts[0][0], $accounts[1][0], $accounts[2][0]);
+            $organization = Organization::query()->firstOrCreate(['slug' => 'default'], ['name' => 'Výchozí organizace']);
+
+            foreach ($accounts as [$user]) {
+                Membership::create(['organization_id' => $organization->id, 'user_id' => $user->id]);
+            }
+
+            $sampleData->create($organization, $accounts[0][0], $accounts[1][0], $accounts[2][0]);
 
             return $accounts;
         });

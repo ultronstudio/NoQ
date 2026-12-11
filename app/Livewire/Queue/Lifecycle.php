@@ -46,7 +46,7 @@ class Lifecycle extends Component
         }
 
         if ($this->attempt(fn () => $archive($queue, auth()->user(), $closeActiveSession, $reason))) {
-            AuditLog::record(auth()->user(), AuditAction::QueueArchived, $queue->name, $reason);
+            AuditLog::record(auth()->user(), AuditAction::QueueArchived, $queue->name, $reason, $queue->organization_id);
             $this->redirectRoute('queue.settings', $queue);
         }
     }
@@ -57,7 +57,9 @@ class Lifecycle extends Component
 
         DB::transaction(function () use ($queue): void {
             // Whoever took another counter while this queue was archived stays there.
-            $elsewhere = RoleAssignment::query()->atServicePoint()->pluck('user_id');
+            $elsewhere = RoleAssignment::query()->atServicePoint()
+                ->whereHas('virtualQueue', fn ($query) => $query->where('organization_id', $queue->organization_id))
+                ->pluck('user_id');
             $queue->roleAssignments()->where('role', Role::ServicePointWorker)->whereIn('user_id', $elsewhere)->delete();
             $queue->forceFill(['archived_at' => null])->save();
         });
@@ -74,7 +76,7 @@ class Lifecycle extends Component
         }
 
         if ($this->attempt(fn () => $delete($queue))) {
-            AuditLog::record(auth()->user(), AuditAction::QueueDeleted, $queue->name, $reason);
+            AuditLog::record(auth()->user(), AuditAction::QueueDeleted, $queue->name, $reason, $queue->organization_id);
             $this->redirectRoute('dashboard');
         }
     }
@@ -88,10 +90,10 @@ class Lifecycle extends Component
             ['ownerEmail.required' => 'Zadejte e-mail nového vlastníka.', 'ownerEmail.email' => 'Zadejte platný e-mail.'],
         );
 
-        $owner = User::query()->where('email', Str::lower($this->ownerEmail))->whereNull('deactivated_at')->first();
+        $owner = User::query()->memberOf($queue->organization_id)->where('email', Str::lower($this->ownerEmail))->whereNull('deactivated_at')->first();
 
         if ($owner === null) {
-            $this->addError('ownerEmail', 'Aktivní uživatel s tímto e-mailem neexistuje.');
+            $this->addError('ownerEmail', 'Aktivní člen organizace s tímto e-mailem neexistuje.');
 
             return;
         }
@@ -101,7 +103,7 @@ class Lifecycle extends Component
         }
 
         $queue->update(['user_id' => $owner->id]);
-        AuditLog::record(auth()->user(), AuditAction::OwnershipTransferred, "{$queue->name} -> {$owner->email}", $reason);
+        AuditLog::record(auth()->user(), AuditAction::OwnershipTransferred, "{$queue->name} -> {$owner->email}", $reason, $queue->organization_id);
 
         if (auth()->user()->can('update', $queue)) {
             $this->redirectRoute('queue.settings', $queue);

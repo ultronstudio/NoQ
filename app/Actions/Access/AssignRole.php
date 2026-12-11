@@ -31,6 +31,10 @@ final class AssignRole
                 throw QueueAdministrationException::because('Deaktivovanému účtu nelze přidělit přístup.');
             }
 
+            if (! $user->memberships()->where('organization_id', $queue->organization_id)->exists()) {
+                throw QueueAdministrationException::because('Uživatel není členem této organizace.');
+            }
+
             if ($role === Role::ServicePointWorker) {
                 $exists = $servicePointId !== null && $virtualQueue->servicePoints()
                     ->whereKey($servicePointId)->whereNull('archived_at')->exists();
@@ -55,7 +59,9 @@ final class AssignRole
             }
 
             if ($role === Role::ServicePointWorker) {
-                $current = RoleAssignment::query()->atServicePoint()->where('user_id', $user->id)->with(['virtualQueue', 'servicePoint'])->first();
+                $current = RoleAssignment::query()->atServicePoint()->where('user_id', $user->id)
+                    ->whereHas('virtualQueue', fn ($query) => $query->where('organization_id', $queue->organization_id))
+                    ->with(['virtualQueue', 'servicePoint'])->first();
 
                 if ($current !== null) {
                     throw QueueAdministrationException::because(

@@ -103,6 +103,24 @@
         <div class="col-lg-6">
             <div class="card mb-4">
                 <div class="card-body">
+                    <h2 class="h6 mb-3">Členství v organizacích</h2>
+                    @forelse ($user->memberships as $membership)
+                        <div class="small" wire:key="membership-{{ $membership->id }}">
+                            <a href="{{ route('platform.organization', $membership->organization) }}">{{ $membership->organization->name }}</a>
+                            <span class="text-body-secondary">{{ $membership->role->label() }}</span>
+                        </div>
+                    @empty
+                        <p class="text-body-secondary mb-0">Účet nepatří do žádné organizace.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            @if ($context)
+                <p class="small text-body-secondary">Fronty a role níže patří organizaci <strong>{{ $context->name }}</strong>.</p>
+            @endif
+
+            <div class="card mb-4">
+                <div class="card-body">
                     <h2 class="h6 mb-3">Vlastněné fronty</h2>
                     @forelse ($user->virtualQueues as $queue)
                         <div><a href="{{ route('queue.show', $queue) }}">{{ $queue->name }}</a>

@@ -68,7 +68,7 @@ class Show extends Component
         }
 
         if ($this->attempt(fn () => (new PauseQueueSession)($session), 'Fronta byla pozastavena.')) {
-            AuditLog::record(auth()->user(), AuditAction::RunPaused, $session->virtualQueue->name, $reason);
+            AuditLog::record(auth()->user(), AuditAction::RunPaused, $session->virtualQueue->name, $reason, $session->virtualQueue->organization_id);
         }
     }
 
@@ -96,7 +96,7 @@ class Show extends Component
         }
 
         if ($this->attempt(fn () => (new CloseQueueSession)($session, auth()->user(), $reason), 'Fronta byla zavřena.')) {
-            AuditLog::record(auth()->user(), AuditAction::RunClosed, $session->virtualQueue->name, $reason);
+            AuditLog::record(auth()->user(), AuditAction::RunClosed, $session->virtualQueue->name, $reason, $session->virtualQueue->organization_id);
         }
     }
 

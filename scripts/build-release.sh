@@ -40,8 +40,11 @@ printf '{"version":"%s","commit":"%s","built_at":"%s"}\n' "$VERSION" "$COMMIT" "
 
 mkdir -p "$ROOT/dist"
 ARCHIVE="$ROOT/dist/noq-$VERSION.tar.gz"
-tar -czf "$ARCHIVE" .
+# Sensible modes inside the archive; deploy.sh sets the final ones on the server.
+chmod -R u=rwX,go=rX .
+tar --owner=0 --group=0 --numeric-owner -czf "$ARCHIVE" .
 cd "$ROOT"
 
 "$ROOT/scripts/verify-release.sh" "dist/noq-$VERSION.tar.gz"
+(cd "$ROOT/dist" && sha256sum "noq-$VERSION.tar.gz" > "noq-$VERSION.tar.gz.sha256")
 echo "Release: $ARCHIVE"

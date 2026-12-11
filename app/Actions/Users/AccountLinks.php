@@ -13,6 +13,7 @@ use App\Support\DemoGuard;
 use App\Support\Mail\MailDelivery;
 use App\Support\Sessions;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Auth\Passwords\TokenRepositoryInterface;
 use Illuminate\Support\Facades\DB;
@@ -36,20 +37,36 @@ final class AccountLinks
     /**
      * Issues a new link (older ones stop working) and e-mails it.
      *
-     * @param  bool  $handOverIfUndelivered  Return the URL when the e-mail could not be sent.
+     * @param  bool|Closure(User): bool  $handOverIfUndelivered  Return the URL when the e-mail could
+     *                                                           not be sent; a closure decides under a lock.
      */
-    public function send(User $user, AccountLinkPurpose $purpose, bool $handOverIfUndelivered = false, bool $forced = false): AccountLinkDelivery
-    {
+    public function send(
+        User $user,
+        AccountLinkPurpose $purpose,
+        bool|Closure $handOverIfUndelivered = false,
+        bool $forced = false,
+        ?string $organizationName = null,
+    ): AccountLinkDelivery {
         $token = $this->issue($user, $purpose);
-        $status = $this->mail($user, $purpose, $token, $forced);
+        $status = $this->mail($user, $purpose, $token, $forced, $organizationName);
 
-        if ($status === AccountMailStatus::Sent || ! $handOverIfUndelivered) {
+        if ($status === AccountMailStatus::Sent || $handOverIfUndelivered === false) {
             return new AccountLinkDelivery($status);
         }
 
-        $this->markHandedOver($user);
+        $mayHandOver = DB::transaction(function () use ($user, $handOverIfUndelivered): bool {
+            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
 
-        return new AccountLinkDelivery($status, $this->url($user, $purpose, $token));
+            if ($handOverIfUndelivered !== true && ! $handOverIfUndelivered($locked)) {
+                return false;
+            }
+
+            $this->markHandedOver($user);
+
+            return true;
+        });
+
+        return new AccountLinkDelivery($status, $mayHandOver ? $this->url($user, $purpose, $token) : null);
     }
 
     /**
@@ -128,10 +145,10 @@ final class AccountLinks
             $this->revoke($user);
             Sessions::end($user);
 
-            AuditLog::record(
+            AuditLog::recordForAccount(
                 $user,
                 $purpose === AccountLinkPurpose::Invitation ? AuditAction::AccountActivated : AuditAction::PasswordResetCompleted,
-                $user->email,
+                $user,
                 'Provedl sám uživatel přes jednorázový odkaz.',
             );
 
@@ -199,14 +216,14 @@ final class AccountLinks
         }, 3);
     }
 
-    private function mail(User $user, AccountLinkPurpose $purpose, #[SensitiveParameter] string $token, bool $forced): AccountMailStatus
+    private function mail(User $user, AccountLinkPurpose $purpose, #[SensitiveParameter] string $token, bool $forced, ?string $organizationName): AccountMailStatus
     {
         $status = AccountMailStatus::Unavailable;
 
         if (MailDelivery::available()) {
             try {
                 // Never queued: the token must not be written to the jobs table.
-                $user->notifyNow(new AccountLinkNotification($purpose, $this->url($user, $purpose, $token), $forced));
+                $user->notifyNow(new AccountLinkNotification($purpose, $this->url($user, $purpose, $token), $forced, $organizationName));
                 $status = AccountMailStatus::Sent;
             } catch (Throwable $e) {
                 // Only the class: transport messages may quote the e-mail, link included.

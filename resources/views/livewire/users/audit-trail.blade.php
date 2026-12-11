@@ -17,7 +17,7 @@
                     <tbody>
                         @foreach ($records as $record)
                             <tr wire:key="audit-{{ $record->id }}">
-                                <td class="text-nowrap">{{ $record->created_at->setTimezone(config('noq.default_timezone'))->format('j. n. Y H:i') }}</td>
+                                <td class="text-nowrap">{{ $record->created_at->setTimezone($timezone)->format('j. n. Y H:i') }}</td>
                                 <td>{{ $record->actor_name }}</td>
                                 <td>{{ $record->action->label() }}</td>
                                 <td class="text-break">{{ $record->subject }}</td>

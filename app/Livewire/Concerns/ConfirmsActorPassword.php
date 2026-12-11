@@ -18,6 +18,8 @@ trait ConfirmsActorPassword
         $key = 'noq:confirm-password:'.auth()->id();
         $password = $this->currentPassword;
         $this->reset('currentPassword');
+        // Livewire keeps messages between requests; an old one must not outlive a correct password.
+        $this->resetErrorBag('currentPassword');
 
         if (RateLimiter::tooManyAttempts($key, 5)) {
             throw ValidationException::withMessages(['currentPassword' => 'Příliš mnoho pokusů. Zkuste to za minutu.']);

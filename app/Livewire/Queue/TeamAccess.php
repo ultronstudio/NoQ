@@ -62,10 +62,10 @@ class TeamAccess extends Component
 
         $this->authorize('create', [RoleAssignment::class, $virtualQueue, $role]);
 
-        $user = User::query()->where('email', Str::lower($data['email']))->first();
+        $user = User::query()->memberOf($virtualQueue->organization_id)->where('email', Str::lower($data['email']))->first();
 
         if ($user === null) {
-            $this->addError('email', 'Uživatel s tímto e-mailem neexistuje.');
+            $this->addError('email', 'Člen organizace s tímto e-mailem neexistuje.');
 
             return;
         }
@@ -95,7 +95,7 @@ class TeamAccess extends Component
 
         $subject = $assignment->describe();
         $assignment->delete();
-        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason);
+        AuditLog::record(auth()->user(), AuditAction::RoleRevoked, $subject, $reason, $assignment->virtualQueue->organization_id);
 
         $this->notifySuccess('Přístup byl odebrán.');
     }
@@ -121,7 +121,7 @@ class TeamAccess extends Component
         return view('livewire.queue.team-access', [
             'assignments' => $assignments,
             'servicePoints' => $virtualQueue->servicePoints()->whereNull('archived_at')->orderBy('sort_order')->orderBy('name')->get(),
-            'canAssignSupervisor' => auth()->user()->is_super_admin,
+            'canAssignSupervisor' => auth()->user()->administersOrganization($virtualQueue->organization_id),
             'archived' => $virtualQueue->isArchived(),
         ]);
     }

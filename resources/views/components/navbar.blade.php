@@ -17,9 +17,9 @@
                             Administrace
                         </a>
                     </li>
-                    @can('viewAny', \App\Models\User::class)
+                    @can('manage-current-organization')
                         <li class="nav-item">
-                            <a href="{{ route('users.index') }}" class="nav-link {{ request()->routeIs('users.*') ? 'text-primary' : '' }}">
+                            <a href="{{ route('organization.members') }}" class="nav-link {{ request()->routeIs('organization.member*') ? 'text-primary' : '' }}">
                                 Uživatelé
                             </a>
                         </li>
@@ -28,12 +28,26 @@
                                 Záznamy
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a href="{{ route('organization.settings') }}" class="nav-link {{ request()->routeIs('organization.settings') ? 'text-primary' : '' }}">
+                                Organizace
+                            </a>
+                        </li>
+                    @endcan
+                    @can('platform')
+                        <li class="nav-item">
+                            <a href="{{ route('platform.index') }}" class="nav-link {{ request()->routeIs('platform.*', 'users.*') ? 'text-primary' : '' }}">
+                                Platforma
+                            </a>
+                        </li>
                     @endcan
                 @endauth
             </ul>
 
             <div class="ms-auto d-flex align-items-center gap-2">
                 @auth
+                    <x-organization-switcher />
+
                     <a href="{{ route('account.password') }}" class="btn btn-link text-decoration-none">
                         Změnit heslo
                     </a>

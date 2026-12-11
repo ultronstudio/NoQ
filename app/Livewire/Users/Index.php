@@ -2,23 +2,29 @@
 
 namespace App\Livewire\Users;
 
+use App\Actions\Organizations\Memberships;
 use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
 use App\Enums\AccountLinkPurpose;
 use App\Enums\AccountMailStatus;
 use App\Enums\AuditAction;
+use App\Enums\OrganizationRole;
 use App\Livewire\Concerns\Notifies;
 use App\Models\AuditLog;
+use App\Models\Organization;
 use App\Models\User;
+use App\Support\Tenancy\Tenancy;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Global account directory: super admin only.
+ * Platform-wide account directory: platform administrators only. Queue details
+ * are shown only for the organization the administrator is working in.
  */
 class Index extends Component
 {
@@ -45,9 +51,17 @@ class Index extends Component
      */
     protected ?array $created = null;
 
-    public function mount(): void
+    /** Organization the new account joins; null for none. */
+    public ?int $organizationId = null;
+
+    #[Locked]
+    public ?int $contextOrganizationId = null;
+
+    public function mount(Tenancy $tenancy): void
     {
         $this->authorize('viewAny', User::class);
+
+        $this->contextOrganizationId = $this->organizationId = $tenancy->current()?->id;
     }
 
     public function updated(string $property): void
@@ -57,7 +71,7 @@ class Index extends Component
         }
     }
 
-    public function create(UserAdministration $users, AccountLinks $links): void
+    public function create(UserAdministration $users, AccountLinks $links, Memberships $memberships): void
     {
         $this->authorize('manage', User::class);
 
@@ -73,11 +87,18 @@ class Index extends Component
             'email.unique' => 'Účet s tímto e-mailem už existuje.',
         ]);
 
-        $this->attempt(function () use ($users, $links): void {
-            $user = $users->invite($this->name, $this->email);
-            // A brand new account has no access yet, so its link may be shown when mail fails.
-            $delivery = $links->send($user, AccountLinkPurpose::Invitation, handOverIfUndelivered: true);
-            AuditLog::record(auth()->user(), AuditAction::InvitationSent, $user->email, 'Vytvoření účtu.');
+        $organization = $this->organizationId === null ? null : Organization::query()->findOrFail($this->organizationId);
+
+        $this->attempt(function () use ($users, $links, $memberships, $organization): void {
+            if ($organization === null) {
+                $user = $users->invite($this->name, $this->email);
+                // A brand new account has no access yet, so its link may be shown when mail fails.
+                $delivery = $links->send($user, AccountLinkPurpose::Invitation, handOverIfUndelivered: true);
+            } else {
+                [$user, $delivery] = $memberships->add($organization, $this->name, $this->email, OrganizationRole::Member, auth()->user());
+            }
+
+            AuditLog::record(auth()->user(), AuditAction::InvitationSent, $user->email, 'Vytvoření účtu.', null);
 
             $this->created = ['email' => $user->email, 'status' => $delivery->status, 'url' => $delivery->url];
             $this->reset('name', 'email');
@@ -89,6 +110,8 @@ class Index extends Component
         $this->authorize('viewAny', User::class);
 
         $search = mb_strtolower(trim($this->search));
+        $context = $this->contextOrganizationId;
+        $inContext = fn ($query) => $query->whereHas('virtualQueue', fn ($queue) => $queue->inOrganization($context));
         $like = '%'.addcslashes($search, '%_\\').'%';
 
         $users = User::query()
@@ -101,12 +124,20 @@ class Index extends Component
             ->when($this->type === 'super_admin', fn (Builder $query) => $query->where('is_super_admin', true))
             ->when($this->type === 'owner', fn (Builder $query) => $query->whereHas('virtualQueues'))
             ->when($this->type === 'delegated', fn (Builder $query) => $query->whereHas('roleAssignments'))
-            ->withCount('virtualQueues')
-            ->with(['roleAssignments.virtualQueue', 'roleAssignments.servicePoint'])
+            ->withCount(['virtualQueues' => fn ($query) => $query->inOrganization($context)])
+            ->with([
+                'memberships.organization',
+                'roleAssignments' => fn ($query) => $inContext($query),
+                'roleAssignments.virtualQueue', 'roleAssignments.servicePoint',
+            ])
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(15);
 
-        return view('livewire.users.index', ['users' => $users, 'created' => $this->created]);
+        return view('livewire.users.index', [
+            'users' => $users,
+            'created' => $this->created,
+            'organizations' => Organization::query()->orderBy('name')->get(['id', 'name']),
+        ]);
     }
 }

@@ -3,11 +3,14 @@
 namespace App\Providers;
 
 use App\Enums\Instance;
+use App\Models\User;
+use App\Support\Tenancy\Tenancy;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -22,6 +25,17 @@ class AppServiceProvider extends ServiceProvider
         //
     }
 
+    private function configureGates(): void
+    {
+        Gate::define('platform', fn (User $user): bool => $user->is_super_admin);
+
+        Gate::define('manage-current-organization', function (User $user): bool {
+            $organization = app(Tenancy::class)->current();
+
+            return $organization !== null && $user->administersOrganization($organization->id);
+        });
+    }
+
     /**
      * Bootstrap any application services.
      */
@@ -29,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureInstance();
+        $this->configureGates();
 
         Blade::directive(
             'logo',

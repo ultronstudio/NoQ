@@ -13,6 +13,7 @@ use App\Actions\Queue\StartServingEntry;
 use App\Enums\QueueOperationMode;
 use App\Enums\Role;
 use App\Enums\ServiceStrategy;
+use App\Models\Organization;
 use App\Models\QueueEntry;
 use App\Models\QueueSession;
 use App\Models\RoleAssignment;
@@ -34,8 +35,15 @@ final class SampleData
 
     public const string EVENT_PUBLIC_ID = '01JD0000000000000000000003';
 
-    public function create(User $owner, User $supervisor, User $worker): void
+    private int $organizationId;
+
+    /**
+     * The three people must already be members of the organization.
+     */
+    public function create(Organization $organization, User $owner, User $supervisor, User $worker): void
     {
+        $this->organizationId = $organization->id;
+
         $office = $this->queue(self::OFFICE_PUBLIC_ID, $owner, [
             'name' => 'Studijní oddělení',
             'description' => 'Podání žádostí a konzultace ke studiu.',
@@ -113,7 +121,7 @@ final class SampleData
      */
     private function queue(string $publicId, User $owner, array $attributes): VirtualQueue
     {
-        $queue = new VirtualQueue($attributes + ['user_id' => $owner->id]);
+        $queue = new VirtualQueue($attributes + ['organization_id' => $this->organizationId, 'user_id' => $owner->id]);
         $queue->public_id = $publicId;
         $queue->save();
 

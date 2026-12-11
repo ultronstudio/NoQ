@@ -61,6 +61,11 @@ final class QueueSessionStateException extends QueueDomainException
         return new self("One-time virtual queue [{$virtualQueue->getKey()}] has ended.", 'Termín jednorázového provozu už skončil.');
     }
 
+    public static function organizationInactive(VirtualQueue $virtualQueue): self
+    {
+        return new self("Organization of virtual queue [{$virtualQueue->getKey()}] is not operational.", 'Provoz této organizace je pozastavený.');
+    }
+
     public static function outsideHours(VirtualQueue $virtualQueue): self
     {
         return new self("Virtual queue [{$virtualQueue->getKey()}] is outside its opening hours.", 'Fronta je mimo provozní dobu.');

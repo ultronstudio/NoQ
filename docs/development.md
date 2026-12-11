@@ -48,6 +48,12 @@ Souběh na skutečném serveru (databáze se **smaže**, v názvu musí mít `co
 DB_CONNECTION=mariadb DB_DATABASE=noq_concurrency CACHE_STORE=array php tests/concurrency/run.php
 ```
 
+## Organizace při vývoji
+
+Dotazy na data front vždy omezujte organizací, viz *Pravidla pro vývoj* v
+[multi-tenancy.md](multi-tenancy.md). Testovací factory dávají vše do jedné výchozí organizace;
+pro izolaci použijte `User::factory()->in($organizace)` nebo `tests/Feature/Tenancy/TenancyTestCase`.
+
 ## Reverb
 
 Reverb je nepovinný: stránky se obnovují pollingem a bez `VITE_REVERB_APP_KEY` se
