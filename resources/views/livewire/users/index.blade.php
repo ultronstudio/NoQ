@@ -1,15 +1,15 @@
 <div>
     @if ($created)
-        <div class="alert alert-success" role="alert">
-            Účet <strong>{{ $created['email'] }}</strong> byl vytvořen. Dočasné heslo:
-            <code class="user-select-all">{{ $created['password'] }}</code>
-            <div class="small">Zobrazí se jen jednou.</div>
+        <div class="alert {{ $created['status'] === \App\Enums\AccountMailStatus::Sent ? 'alert-success' : 'alert-warning' }}" role="alert">
+            Účet <strong>{{ $created['email'] }}</strong> čeká na aktivaci. {{ $created['status']->label() }}
         </div>
+        <x-hand-over-link :url="$created['url']" />
     @endif
 
     <div class="card mb-4">
         <div class="card-body">
             <h2 class="h6 mb-3">Nový účet</h2>
+            <p class="small text-body-secondary">Uživatel dostane e-mail s odkazem a heslo si nastaví sám.</p>
             <form wire:submit="create" class="row g-2 align-items-start" novalidate>
                 <div class="col-md">
                     <input type="text" class="form-control form-control-sm @error('name') is-invalid @enderror" wire:model="name" placeholder="Jméno" aria-label="Jméno" autocomplete="off">
@@ -20,7 +20,7 @@
                     @error('email') <div class="invalid-feedback">{{ $message }}</div> @enderror
                 </div>
                 <div class="col-auto">
-                    <button type="submit" class="btn btn-sm btn-primary" wire:loading.attr="disabled" wire:target="create">Vytvořit účet</button>
+                    <button type="submit" class="btn btn-sm btn-primary" wire:loading.attr="disabled" wire:target="create">Pozvat uživatele</button>
                 </div>
             </form>
         </div>
@@ -36,6 +36,7 @@
                     <select class="form-select form-select-sm" wire:model.live="status" aria-label="Filtr podle stavu">
                         <option value="all">Všechny stavy</option>
                         <option value="active">Aktivní</option>
+                        <option value="pending">Čekají na aktivaci</option>
                         <option value="inactive">Deaktivované</option>
                     </select>
                 </div>
@@ -71,9 +72,7 @@
                                     <th scope="row">{{ $user->name }}</th>
                                     <td>{{ $user->email }}</td>
                                     <td>
-                                        <span class="badge {{ $user->isActive() ? 'text-bg-success' : 'text-bg-secondary' }}">
-                                            {{ $user->isActive() ? 'Aktivní' : 'Deaktivovaný' }}
-                                        </span>
+                                        <x-account-status :user="$user" />
                                     </td>
                                     <td>{{ $user->is_super_admin ? 'Ano' : 'Ne' }}</td>
                                     <td>{{ $user->virtual_queues_count }}</td>

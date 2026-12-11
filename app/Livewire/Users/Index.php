@@ -2,8 +2,13 @@
 
 namespace App\Livewire\Users;
 
+use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
+use App\Enums\AccountLinkPurpose;
+use App\Enums\AccountMailStatus;
+use App\Enums\AuditAction;
 use App\Livewire\Concerns\Notifies;
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,10 +38,10 @@ class Index extends Component
     public string $email = '';
 
     /**
-     * Protected properties are not part of the snapshot: the temporary
-     * password is rendered once, in the response that created it.
+     * Protected properties are not part of the snapshot: a link to hand over
+     * is rendered once, in the response that created it.
      *
-     * @var array{email: string, password: string}|null
+     * @var array{email: string, status: AccountMailStatus, url: string|null}|null
      */
     protected ?array $created = null;
 
@@ -52,7 +57,7 @@ class Index extends Component
         }
     }
 
-    public function create(UserAdministration $users): void
+    public function create(UserAdministration $users, AccountLinks $links): void
     {
         $this->authorize('manage', User::class);
 
@@ -68,10 +73,13 @@ class Index extends Component
             'email.unique' => 'Účet s tímto e-mailem už existuje.',
         ]);
 
-        $this->attempt(function () use ($users): void {
-            [$user, $password] = $users->create($this->name, $this->email);
+        $this->attempt(function () use ($users, $links): void {
+            $user = $users->invite($this->name, $this->email);
+            // A brand new account has no access yet, so its link may be shown when mail fails.
+            $delivery = $links->send($user, AccountLinkPurpose::Invitation, handOverIfUndelivered: true);
+            AuditLog::record(auth()->user(), AuditAction::InvitationSent, $user->email, 'Vytvoření účtu.');
 
-            $this->created = ['email' => $user->email, 'password' => $password];
+            $this->created = ['email' => $user->email, 'status' => $delivery->status, 'url' => $delivery->url];
             $this->reset('name', 'email');
         });
     }
@@ -87,7 +95,8 @@ class Index extends Component
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->whereRaw('LOWER(name) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(email) LIKE ?', [$like])))
-            ->when($this->status === 'active', fn (Builder $query) => $query->whereNull('deactivated_at'))
+            ->when($this->status === 'active', fn (Builder $query) => $query->whereNull('deactivated_at')->where('activation_pending', false))
+            ->when($this->status === 'pending', fn (Builder $query) => $query->whereNull('deactivated_at')->where('activation_pending', true))
             ->when($this->status === 'inactive', fn (Builder $query) => $query->whereNotNull('deactivated_at'))
             ->when($this->type === 'super_admin', fn (Builder $query) => $query->where('is_super_admin', true))
             ->when($this->type === 'owner', fn (Builder $query) => $query->whereHas('virtualQueues'))
