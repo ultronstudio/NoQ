@@ -37,11 +37,9 @@ class ResetPassword extends Command
             }
 
             if ($this->option('link')) {
+                // The old password keeps working until the link is used, so this
+                // also recovers the only administrator.
                 $purpose = $user->activation_pending ? AccountLinkPurpose::Invitation : AccountLinkPurpose::PasswordReset;
-
-                if ($purpose === AccountLinkPurpose::PasswordReset) {
-                    $users->forcePasswordReset($user);
-                }
 
                 $this->info("Jednorázový odkaz pro {$user->email} (zobrazí se jen teď): ".$links->handOver($user, $purpose));
             } else {

@@ -6,6 +6,7 @@ use App\Actions\Users\AccountLinks;
 use App\Actions\Users\UserAdministration;
 use App\Enums\AccountLinkPurpose;
 use App\Enums\AuditAction;
+use App\Exceptions\UserAdministrationException;
 use App\Http\Controllers\AccountLinkController;
 use App\Livewire\Auth\ForgotPassword;
 use App\Livewire\Auth\Login;
@@ -208,7 +209,20 @@ class PasswordResetTest extends TestCase
     {
         User::factory()->create(['is_super_admin' => true, 'activation_pending' => true]);
 
-        $this->artisan('noq:reset-password', ['email' => $this->admin->email, '--link' => true])->assertFailed();
+        try {
+            app(UserAdministration::class)->forcePasswordReset($this->admin);
+            $this->fail('The only working super admin was locked out.');
+        } catch (UserAdministrationException) {
+        }
+
+        $this->assertTrue(Hash::check('password', $this->admin->refresh()->password));
+    }
+
+    public function test_the_command_line_can_recover_the_only_super_admin_with_a_link(): void
+    {
+        $this->artisan('noq:reset-password', ['email' => $this->admin->email, '--link' => true])
+            ->expectsOutputToContain('/reset-password/'.$this->admin->id.'/')
+            ->assertSuccessful();
 
         $this->assertTrue(Hash::check('password', $this->admin->refresh()->password));
     }
