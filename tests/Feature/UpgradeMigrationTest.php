@@ -62,6 +62,25 @@ class UpgradeMigrationTest extends TestCase
         $this->assertTrue(Auth::validate(['email' => 'a@example.test', 'password' => 'docasne-heslo']));
     }
 
+    public function test_a_single_organization_installation_becomes_the_default_organization(): void
+    {
+        (require base_path('tests/upgrade/seed_previous_release.php'))();
+
+        Artisan::call('migrate', ['--force' => true]);
+
+        $this->assertSame([], (require base_path('tests/upgrade/verify_organizations.php'))());
+        $this->assertSame([], DB::select('PRAGMA foreign_key_check'));
+        $this->assertSame(1, DB::select('PRAGMA foreign_keys')[0]->foreign_keys);
+        $this->assertTrue(User::query()->findOrFail(1)->administersOrganization((int) DB::table('organizations')->value('id')));
+    }
+
+    public function test_a_fresh_installation_starts_without_an_organization(): void
+    {
+        Artisan::call('migrate', ['--force' => true]);
+
+        $this->assertSame(0, DB::table('organizations')->count());
+    }
+
     public function test_existing_queues_runs_and_tickets_survive_the_upgrade(): void
     {
         $previous = array_filter(

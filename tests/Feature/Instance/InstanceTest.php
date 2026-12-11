@@ -2,13 +2,19 @@
 
 namespace Tests\Feature\Instance;
 
+use App\Actions\Organizations\ChangeOrganizationStatus;
+use App\Actions\Organizations\OrganizationAdministration;
 use App\Actions\Queue\JoinQueue;
 use App\Actions\Users\UserAdministration;
 use App\Enums\Instance;
+use App\Enums\OrganizationStatus;
 use App\Exceptions\Queue\QueueDomainException;
 use App\Exceptions\UserAdministrationException;
 use App\Livewire\Account\ChangePassword;
+use App\Livewire\Organization\Settings;
 use App\Livewire\Users\Edit;
+use App\Models\Membership;
+use App\Models\Organization;
 use App\Models\QueueEntry;
 use App\Models\QueueSession;
 use App\Models\User;
@@ -265,6 +271,53 @@ class InstanceTest extends TestCase
         $this->post(route('demo.login', 'root'))->assertNotFound();
         $this->post(route('demo.login', 'worker'))->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($this->account('worker'));
+    }
+
+    public function test_the_demo_has_one_protected_organization_and_reset_restores_it(): void
+    {
+        $this->demo();
+        $demo = Organization::query()->sole();
+        $admin = $this->account('admin');
+        $this->actingAs($admin);
+
+        foreach ([OrganizationStatus::Suspended, OrganizationStatus::Archived] as $status) {
+            try {
+                app(ChangeOrganizationStatus::class)($demo, $status, $admin, 'x');
+                $this->fail('The demo organization was stopped.');
+            } catch (UserAdministrationException) {
+            }
+        }
+
+        Livewire::test(Settings::class)->set('name', 'Zničeno')->call('save')->assertDispatched('toast', variant: 'error');
+        $this->assertSame('Demo organizace', $demo->refresh()->name);
+
+        $administration = app(OrganizationAdministration::class);
+
+        for ($i = 1; $i < config('noq.demo.limits.organizations'); $i++) {
+            $administration->create(['name' => "Návštěvníkova {$i}"], $admin);
+        }
+
+        try {
+            $administration->create(['name' => 'Moc'], $admin);
+            $this->fail('Organization limit ignored.');
+        } catch (UserAdministrationException) {
+        }
+
+        $this->artisan('noq:demo-reset')->assertSuccessful();
+
+        $this->assertSame([DemoAccounts::ORGANIZATION_SLUG], Organization::query()->pluck('slug')->all());
+        $this->assertSame(count(DemoAccounts::ALL), Membership::query()->count());
+    }
+
+    public function test_a_database_holding_an_organization_cannot_be_claimed_for_the_demo(): void
+    {
+        $organization = Organization::factory()->create();
+        $this->useInstance('demo');
+
+        $this->artisan('noq:demo-reset', ['--initialize' => true])->assertFailed();
+        $this->artisan('noq:demo-reset')->assertFailed();
+
+        $this->assertModelExists($organization);
     }
 
     public function test_production_shows_no_demo_features(): void
