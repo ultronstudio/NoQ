@@ -167,6 +167,31 @@ informace existuje dvakrát) a riziko, že se QR a URL rozejdou po změně
 domény nebo formátu. QR se bude generovat on-the-fly z `public_id` v
 pozdějším milníku.
 
+## Účty: pozvánky a hesla
+
+```
+(pozvání) -> čeká na aktivaci --(odkaz)--> aktivní
+aktivní --(vynucený reset)--> čeká na nové heslo --(odkaz)--> aktivní
+```
+
+Vše obstarává `App\Actions\Users\AccountLinks` nad password brokery Laravelu
+(`users` pro obnovu, `invitations` pro pozvánky). Bezpečnostní invarianty:
+
+- v databázi je jen hash tokenu; nový odkaz zneplatní všechny starší;
+- vydání, zneplatnění i použití zamyká řádek uživatele, takže token projde jen jednou
+  (ověřuje `tests/concurrency/run.php`);
+- čekající, deaktivovaný ani resetovaný účet se nepřihlásí; obnova hesla neaktivuje účet
+  a nezruší deaktivaci;
+- změna e-mailu a deaktivace odkazy ruší; po nastavení hesla končí všechny relace;
+- token se z adresy hned přesune do serverové relace a není v logu aplikace, auditu
+  ani ve stavu Livewire;
+- „Zapomněli jste heslo?“ odpovídá vždy stejně a e-mail posílá až po odpovědi;
+- `email_verified_at` se nastaví jen tehdy, když odkaz putoval výhradně e-mailem.
+  Odkaz zobrazený správci poštovní schránku neověřuje.
+
+Veřejná registrace je vypnutá. `must_change_password` zůstává pro dočasná hesla z příkazové
+řádky a ze starší verze aplikace.
+
 ## Role
 
 Superadministrátor (`users.is_super_admin`), vlastník fronty
