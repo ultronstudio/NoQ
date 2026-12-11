@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\Role;
 use Database\Factories\RoleAssignmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -38,6 +40,29 @@ class RoleAssignment extends Model
         return [
             'role' => Role::class,
         ];
+    }
+
+    /**
+     * Worker assignments that are in force: neither the point nor its queue is archived.
+     *
+     * @param  Builder<RoleAssignment>  $query
+     */
+    #[Scope]
+    protected function atServicePoint(Builder $query): void
+    {
+        $query->where('role', Role::ServicePointWorker)
+            ->whereHas('servicePoint', fn ($point) => $point->whereNull('archived_at'))
+            ->whereHas('virtualQueue', fn ($queue) => $queue->whereNull('archived_at'));
+    }
+
+    /**
+     * One line for the audit log.
+     */
+    public function describe(): string
+    {
+        return implode(', ', array_filter([
+            $this->user->email, $this->role->label(), $this->virtualQueue->name, $this->servicePoint?->name,
+        ]));
     }
 
     /**

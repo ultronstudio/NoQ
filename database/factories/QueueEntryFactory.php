@@ -34,6 +34,13 @@ class QueueEntryFactory extends Factory
         ]);
     }
 
+    public function serving(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'status' => QueueEntryStatus::Serving,
+        ]);
+    }
+
     public function completed(): static
     {
         return $this->state(fn (array $attributes) => [

@@ -31,9 +31,27 @@ a `npm ci`, připravený `.env`, `APP_KEY` a databázové migrace. Databáze nas
 v `.env` musí být dostupná; pokud používáte MySQL/MariaDB z XAMPPu, zapněte ji
 v XAMPPu. Databázi tento příkaz nespravuje ani nevytváří.
 
+Pro lokální vývoj ponechte v `.env` SQLite a `NOQ_INSTANCE=local`. Po stažení
+změn spusťte `php artisan migrate`.
+
+## Kontroly
+
+```sh
+composer test            # Pint, PHPStan, PHPUnit
+npm run test:pwa
+npm run build && node tests/browser/e2e.mjs   # průchod v Chromu (HEADED=1 pro okno)
+```
+
+Souběh na skutečném serveru (databáze se **smaže**, v názvu musí mít `concurrency`):
+
+```sh
+DB_CONNECTION=mariadb DB_DATABASE=noq_concurrency CACHE_STORE=array php tests/concurrency/run.php
+```
+
 ## Reverb
 
-`.env.example` obsahuje lokální příklad konfigurace. Pro HTTP localhost:
+Reverb je nepovinný: stránky se obnovují pollingem a bez `VITE_REVERB_APP_KEY` se
+frontend k websocketu nepřipojuje. `.env.example` obsahuje lokální příklad konfigurace. Pro HTTP localhost:
 
 ```dotenv
 REVERB_HOST=localhost

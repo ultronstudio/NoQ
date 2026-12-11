@@ -65,7 +65,7 @@ class CallNextEntryTest extends TestCase
     {
         $virtualQueue = VirtualQueue::factory()->create();
         $session = QueueSession::factory()->for($virtualQueue)->create();
-        $servicePoint = ServicePoint::factory()->for($virtualQueue)->create();
+        $servicePoint = ServicePoint::factory()->staffed()->for($virtualQueue)->create();
         (new JoinQueue)($session);
 
         $called = (new CallNextEntry)($session, null, $servicePoint);
@@ -88,7 +88,7 @@ class CallNextEntryTest extends TestCase
     {
         $virtualQueue = VirtualQueue::factory()->create();
         $session = QueueSession::factory()->for($virtualQueue)->create();
-        $inactiveServicePoint = ServicePoint::factory()->for($virtualQueue)->inactive()->create();
+        $inactiveServicePoint = ServicePoint::factory()->staffed()->for($virtualQueue)->inactive()->create();
         (new JoinQueue)($session);
 
         $this->expectException(InvalidServicePointException::class);

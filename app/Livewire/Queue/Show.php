@@ -6,32 +6,38 @@ use App\Actions\Queue\CallNextEntry;
 use App\Actions\Queue\CancelEntry;
 use App\Actions\Queue\CloseQueueSession;
 use App\Actions\Queue\CompleteEntry;
+use App\Actions\Queue\ExpireCalledEntries;
 use App\Actions\Queue\MarkEntryNoShow;
 use App\Actions\Queue\OpenQueueSession;
 use App\Actions\Queue\PauseQueueSession;
 use App\Actions\Queue\ResumeQueueSession;
-use App\Actions\Queue\SelectServicePointToCall;
+use App\Actions\Queue\StartServingEntry;
+use App\Actions\Queue\SyncQueueSchedule;
+use App\Enums\AuditAction;
 use App\Enums\QueueEntryStatus;
 use App\Enums\StatusChangeActor;
-use App\Exceptions\Queue\QueueDomainException;
+use App\Livewire\Concerns\Notifies;
+use App\Models\AuditLog;
 use App\Models\QueueEntry;
 use App\Models\QueueSession;
 use App\Models\ServicePoint;
 use App\Models\VirtualQueue;
 use Illuminate\Contracts\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
  * Operator console for a single VirtualQueue: session lifecycle, calling
- * and resolving entries, service point management, and live counters.
+ * and resolving entries, and live counters.
  * Polls on an interval so the view stays current when multiple operators
  * work the same queue concurrently.
  */
 class Show extends Component
 {
-    public int $virtualQueueId;
+    use Notifies;
 
-    public string $newServicePointName = '';
+    #[Locked]
+    public int $virtualQueueId;
 
     public function mount(VirtualQueue $virtualQueue): void
     {
@@ -46,81 +52,86 @@ class Show extends Component
 
         $this->authorize('update', $queue);
 
-        try {
-            (new OpenQueueSession)($queue, auth()->user());
-        } catch (QueueDomainException) {
-            $this->notifyError('Frontu se nepodařilo otevřít.');
-
-            return;
-        }
-
-        $this->notifySuccess('Fronta byla otevřena.');
+        $this->attempt(fn () => (new OpenQueueSession)($queue, auth()->user()), 'Fronta byla otevřena.');
     }
 
-    public function pauseSession(): void
+    public function pauseSession(string $reason = ''): void
     {
-        $session = $this->activeSessionOrFail();
+        if (($session = $this->activeSession()) === null) {
+            return;
+        }
 
         $this->authorize('manage', $session);
 
-        try {
-            (new PauseQueueSession)($session);
-        } catch (QueueDomainException) {
-            $this->notifyError('Frontu se nepodařilo pozastavit.');
-
+        if (($reason = $this->requiredReason($reason)) === null) {
             return;
         }
 
-        $this->notifySuccess('Fronta byla pozastavena.');
+        if ($this->attempt(fn () => (new PauseQueueSession)($session), 'Fronta byla pozastavena.')) {
+            AuditLog::record(auth()->user(), AuditAction::RunPaused, $session->virtualQueue->name, $reason);
+        }
     }
 
     public function resumeSession(): void
     {
-        $session = $this->activeSessionOrFail();
-
-        $this->authorize('manage', $session);
-
-        try {
-            (new ResumeQueueSession)($session);
-        } catch (QueueDomainException) {
-            $this->notifyError('Frontu se nepodařilo obnovit.');
-
+        if (($session = $this->activeSession()) === null) {
             return;
         }
 
-        $this->notifySuccess('Fronta byla obnovena.');
+        $this->authorize('manage', $session);
+
+        $this->attempt(fn () => (new ResumeQueueSession)($session), 'Fronta byla obnovena.');
     }
 
-    public function closeSession(): void
+    public function closeSession(string $reason = ''): void
     {
-        $session = $this->activeSessionOrFail();
-
-        $this->authorize('manage', $session);
-
-        try {
-            (new CloseQueueSession)($session, auth()->user());
-        } catch (QueueDomainException) {
-            $this->notifyError('Frontu se nepodařilo zavřít.');
-
+        if (($session = $this->activeSession()) === null) {
             return;
         }
 
-        $this->notifySuccess('Fronta byla zavřena.');
+        $this->authorize('manage', $session);
+
+        if (($reason = $this->requiredReason($reason)) === null) {
+            return;
+        }
+
+        if ($this->attempt(fn () => (new CloseQueueSession)($session, auth()->user(), $reason), 'Fronta byla zavřena.')) {
+            AuditLog::record(auth()->user(), AuditAction::RunClosed, $session->virtualQueue->name, $reason);
+        }
     }
 
     /**
-     * Calls the next waiting entry without the caller picking a specific
-     * counter: the eligible service points are whatever they are allowed
-     * to operate (every active point for a supervisor, just their own
-     * assigned point(s) for a service point worker), and the longest-idle
-     * free one among those wins (App\Actions\Queue\SelectServicePointToCall).
+     * Calls the next entry without the caller picking a counter: the longest
+     * idle free point among those the caller may operate receives it.
      */
     public function callNext(): void
     {
+        $this->call(null);
+    }
+
+    /**
+     * Calls a specific entry; only meaningful for the manual strategy.
+     */
+    public function callEntry(int $entryId): void
+    {
+        $this->call($entryId);
+    }
+
+    private function call(?int $entryId): void
+    {
         $virtualQueue = $this->virtualQueue();
-        $session = $this->activeSessionOrFail();
 
         $this->authorize('view', $virtualQueue);
+
+        if (($session = $this->activeSession()) === null) {
+            return;
+        }
+
+        if ($entryId === null && $virtualQueue->service_strategy->dispatcher()->requiresSelection()) {
+            $this->notifyError('V této frontě vyberte konkrétní lístek.');
+
+            return;
+        }
 
         $operableIds = auth()->user()->operableServicePointIdsFor($virtualQueue);
 
@@ -130,193 +141,158 @@ class Show extends Component
             return;
         }
 
-        $candidates = ServicePoint::query()->whereIn('id', $operableIds)->get();
-        $servicePoint = (new SelectServicePointToCall)($session, $candidates);
+        $this->attempt(function () use ($session, $operableIds, $entryId): void {
+            $entry = (new CallNextEntry)(
+                $session,
+                auth()->user(),
+                entryId: $entryId,
+                candidates: ServicePoint::query()->whereKey($operableIds)->get()->toBase(),
+            );
 
-        if ($servicePoint === null) {
-            $this->notifyError('Žádná z vašich přepážek není volná nebo aktivní.');
+            $this->notifySuccess("Zavoláno pořadové číslo {$entry->label()} na „{$entry->servicePoint?->name}“.");
+        });
+    }
 
-            return;
-        }
+    /**
+     * The called visitor has arrived.
+     */
+    public function startServing(int $entryId): void
+    {
+        $entry = $this->manageableEntry($entryId);
 
-        $this->authorize('operate', $servicePoint);
-
-        try {
-            $entry = (new CallNextEntry)($session, auth()->user(), $servicePoint);
-        } catch (QueueDomainException) {
-            $this->notifyError('Nikdo nečeká.');
-
-            return;
-        }
-
-        $this->notifySuccess("Zavoláno pořadové číslo {$entry->number} na „{$servicePoint->name}“.");
+        $this->attempt(fn () => (new StartServingEntry)($entry, auth()->user()), "Lístek {$entry->label()} je v obsluze.");
     }
 
     public function completeEntry(int $entryId): void
     {
-        $entry = QueueEntry::query()->whereKey($entryId)->firstOrFail();
+        $entry = $this->manageableEntry($entryId);
 
-        $this->authorize('manage', $entry);
+        $this->attempt(fn () => (new CompleteEntry)($entry, auth()->user()), "Lístek {$entry->label()} byl dokončen.");
+    }
 
-        try {
-            (new CompleteEntry)($entry, auth()->user());
-        } catch (QueueDomainException) {
-            $this->notifyError('Lístek se nepodařilo dokončit.');
+    public function cancelEntry(int $entryId, string $reason = ''): void
+    {
+        $entry = $this->manageableEntry($entryId);
 
+        if (($reason = $this->requiredReason($reason)) === null) {
             return;
         }
 
-        $this->notifySuccess("Lístek č. {$entry->number} byl dokončen.");
+        $this->attempt(
+            fn () => (new CancelEntry)($entry, StatusChangeActor::Operator, auth()->user(), $reason),
+            "Lístek {$entry->label()} byl zrušen.",
+        );
     }
 
-    public function cancelEntry(int $entryId): void
+    public function noShowEntry(int $entryId, string $reason = ''): void
     {
-        $entry = QueueEntry::query()->whereKey($entryId)->firstOrFail();
+        $entry = $this->manageableEntry($entryId);
 
-        $this->authorize('manage', $entry);
-
-        try {
-            (new CancelEntry)($entry, StatusChangeActor::Operator, auth()->user());
-        } catch (QueueDomainException) {
-            $this->notifyError('Lístek se nepodařilo zrušit.');
-
+        if (($reason = $this->requiredReason($reason)) === null) {
             return;
         }
 
-        $this->notifySuccess("Lístek č. {$entry->number} byl zrušen.");
+        $this->attempt(
+            fn () => (new MarkEntryNoShow)($entry, auth()->user(), $reason),
+            "Lístek {$entry->label()} byl označen jako nedostavený.",
+        );
     }
 
-    public function noShowEntry(int $entryId): void
+    /**
+     * An entry of this queue only, which the current user may act on.
+     */
+    private function manageableEntry(int $entryId): QueueEntry
     {
-        $entry = QueueEntry::query()->whereKey($entryId)->firstOrFail();
+        $entry = QueueEntry::query()
+            ->whereKey($entryId)
+            ->whereHas('session', fn ($query) => $query->where('virtual_queue_id', $this->virtualQueueId))
+            ->firstOrFail();
 
         $this->authorize('manage', $entry);
 
-        try {
-            (new MarkEntryNoShow)($entry, auth()->user());
-        } catch (QueueDomainException) {
-            $this->notifyError('Lístek se nepodařilo označit jako nedostavený.');
+        // So that an action on an overdue call sees it as already expired.
+        (new ExpireCalledEntries)($entry->session);
 
-            return;
-        }
-
-        $this->notifySuccess("Lístek č. {$entry->number} byl označen jako nedostavený.");
-    }
-
-    public function addServicePoint(): void
-    {
-        $queue = $this->virtualQueue();
-
-        $this->authorize('update', $queue);
-
-        $data = $this->validate([
-            'newServicePointName' => ['required', 'string', 'max:255'],
-        ], [
-            'newServicePointName.required' => 'Zadejte název obslužného místa.',
-            'newServicePointName.max' => 'Název smí mít nejvýše 255 znaků.',
-        ]);
-
-        $queue->servicePoints()->create([
-            'name' => $data['newServicePointName'],
-            'sort_order' => $queue->servicePoints()->count(),
-            'is_active' => true,
-        ]);
-
-        $this->reset('newServicePointName');
-
-        $this->notifySuccess('Obslužné místo bylo přidáno.');
-    }
-
-    public function toggleServicePoint(int $servicePointId): void
-    {
-        $servicePoint = ServicePoint::query()->whereKey($servicePointId)->firstOrFail();
-
-        $this->authorize('manage', $servicePoint);
-
-        $servicePoint->update(['is_active' => ! $servicePoint->is_active]);
-
-        $this->notifySuccess($servicePoint->is_active
-            ? "Obslužné místo „{$servicePoint->name}“ bylo aktivováno."
-            : "Obslužné místo „{$servicePoint->name}“ bylo deaktivováno.");
+        return $entry;
     }
 
     private function virtualQueue(): VirtualQueue
     {
-        return VirtualQueue::query()->findOrFail($this->virtualQueueId);
+        return VirtualQueue::query()->with('openingHours')->findOrFail($this->virtualQueueId);
     }
 
-    private function activeSessionOrFail(): QueueSession
+    /**
+     * The running session, or null after telling the user there is none (the
+     * page may be stale, or the call crafted by hand).
+     */
+    private function activeSession(): ?QueueSession
     {
-        $session = $this->virtualQueue()->activeSession;
+        $session = $this->virtualQueue()->activeSession()->first();
 
-        abort_if($session === null, 404);
+        if ($session === null) {
+            $this->notifyError('Fronta nemá aktivní provozní běh.');
+        }
 
         return $session;
     }
 
-    private function notifySuccess(string $message): void
-    {
-        $this->dispatch('toast', variant: 'success', message: $message);
-    }
-
-    private function notifyError(string $message): void
-    {
-        $this->dispatch('toast', variant: 'error', message: $message);
-    }
-
-    public function render(): View
+    public function render(SyncQueueSchedule $sync): View
     {
         $virtualQueue = $this->virtualQueue();
-        $session = $virtualQueue->activeSession;
 
-        $servicePoints = $virtualQueue->servicePoints()
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get();
+        // Re-checked on every poll: access may have been revoked meanwhile.
+        $this->authorize('view', $virtualQueue);
+        $sync($virtualQueue);
 
-        $calledEntries = collect();
+        $session = $virtualQueue->activeSession()->with('openedBy')->first();
+
+        $currentEntries = collect();
         $waitingEntries = collect();
-        $stats = [
-            'waiting' => 0,
-            'called' => 0,
-            'completed' => 0,
-            'cancelled' => 0,
-            'no_show' => 0,
-            'issued' => 0,
-        ];
+        $stats = array_fill_keys(array_column(QueueEntryStatus::cases(), 'value'), 0) + ['issued' => 0];
 
         if ($session !== null) {
-            $calledEntries = $session->entries()
-                ->where('status', QueueEntryStatus::Called)
-                ->with('servicePoint')
+            $currentEntries = $session->entries()
+                ->whereIn('status', QueueEntryStatus::occupying())
+                ->with(['servicePoint', 'session', 'call'])
                 ->orderBy('number')
                 ->get();
 
             $waitingEntries = $session->entries()
                 ->where('status', QueueEntryStatus::Waiting)
+                ->with('session')
                 ->orderBy('number')
                 ->limit(50)
                 ->get();
 
-            $stats = [
-                'waiting' => $session->entries()->where('status', QueueEntryStatus::Waiting)->count(),
-                'called' => $calledEntries->count(),
-                'completed' => $session->entries()->where('status', QueueEntryStatus::Completed)->count(),
-                'cancelled' => $session->entries()->where('status', QueueEntryStatus::Cancelled)->count(),
-                'no_show' => $session->entries()->where('status', QueueEntryStatus::NoShow)->count(),
-                'issued' => $session->next_number - 1,
-            ];
+            $counts = $session->entries()->toBase()
+                ->selectRaw('status, COUNT(*) AS total')
+                ->groupBy('status')
+                ->pluck('total', 'status');
+
+            foreach (QueueEntryStatus::cases() as $status) {
+                $stats[$status->value] = (int) ($counts[$status->value] ?? 0);
+            }
+
+            $stats['issued'] = (int) $counts->sum();
         }
+
+        $operableIds = auth()->user()->operableServicePointIdsFor($virtualQueue);
+        $availablePoints = ServicePoint::query()->available()->where('virtual_queue_id', $virtualQueue->id);
 
         return view('livewire.queue.show', [
             'virtualQueue' => $virtualQueue,
             'session' => $session,
-            'servicePoints' => $servicePoints,
-            'calledEntries' => $calledEntries,
-            'calledByServicePoint' => $calledEntries->keyBy('service_point_id'),
+            'currentEntries' => $currentEntries,
             'waitingEntries' => $waitingEntries,
             'stats' => $stats,
-            'canCallNext' => auth()->user()->operableServicePointIdsFor($virtualQueue) !== [],
+            'canCallNext' => $operableIds !== [],
+            'hasAvailableServicePoint' => (clone $availablePoints)->exists(),
+            'hasFreeServicePoint' => (clone $availablePoints)
+                ->whereKey($operableIds)
+                ->whereNotIn('service_points.id', $currentEntries->pluck('service_point_id')->filter()->all())
+                ->exists(),
+            'manualSelection' => $virtualQueue->service_strategy->dispatcher()->requiresSelection(),
+            'withinHours' => $virtualQueue->schedule()->isOpenAt(now()),
         ]);
     }
 }

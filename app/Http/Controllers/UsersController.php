@@ -9,14 +9,11 @@ class UsersController extends Controller
 {
     public function index(): View
     {
-        $users = User::query()
-            ->withCount('virtualQueues')
-            ->with(['roleAssignments.virtualQueue', 'roleAssignments.servicePoint'])
-            ->orderBy('name')
-            ->get();
+        return view('pages.users-index');
+    }
 
-        return view('pages.users-index', [
-            'users' => $users,
-        ]);
+    public function edit(User $user): View
+    {
+        return view('pages.users-edit', ['user' => $user]);
     }
 }

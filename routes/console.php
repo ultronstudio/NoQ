@@ -1,8 +1,12 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use App\Enums\Instance;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+// Web requests sync automatic queues too; cron makes it happen without traffic.
+Schedule::command('noq:sync-schedules')->everyMinute()->withoutOverlapping();
+
+Schedule::command('noq:demo-reset --if-due')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping()
+    ->when(fn (): bool => Instance::configured() === Instance::Demo && config('noq.demo.reset_enabled') === true);

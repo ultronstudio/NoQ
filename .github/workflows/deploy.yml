@@ -1,0 +1,97 @@
+name: deploy
+
+# develop -> staging, main -> demo (both only once DEPLOY_ENABLED is "true" in
+# that GitHub Environment). Production is deployed by hand only.
+on:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Prostředí
+        required: true
+        type: choice
+        options: [staging, demo, production]
+      confirm:
+        description: Pro produkci napište "nasadit-produkci"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target || (github.ref_name == 'main' && 'demo' || 'staging') }}
+    concurrency:
+      group: deploy-${{ inputs.target || (github.ref_name == 'main' && 'demo' || 'staging') }}
+      cancel-in-progress: false
+
+    env:
+      TARGET: ${{ inputs.target || (github.ref_name == 'main' && 'demo' || 'staging') }}
+      ENABLED: ${{ vars.DEPLOY_ENABLED }}
+      CONFIRM: ${{ inputs.confirm }}
+
+    steps:
+      - name: Check that this deployment is allowed
+        id: gate
+        run: |
+          if [ "$ENABLED" != "true" ]; then
+            echo "::notice::Nasazení do prostředí $TARGET není zapnuté (DEPLOY_ENABLED)."
+            exit 0
+          fi
+          if [ "$TARGET" = "production" ] && { [ "$CONFIRM" != "nasadit-produkci" ] || [ "$GITHUB_REF_TYPE" != "tag" ]; }; then
+            echo "::error::Produkci lze nasadit jen ručně z verzovaného tagu s potvrzením."
+            exit 1
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout code
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup PHP
+        if: steps.gate.outputs.go == 'true'
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+
+      - name: Build release
+        if: steps.gate.outputs.go == 'true'
+        run: scripts/build-release.sh
+
+      - name: Upload and activate
+        if: steps.gate.outputs.go == 'true'
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          PHP_BINARY_PATH: ${{ vars.PHP_BINARY || 'php' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ARCHIVE="$(basename dist/*.tar.gz)"
+          SSH_OPTS=(-i ~/.ssh/deploy -o StrictHostKeyChecking=yes)
+          ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$DEPLOY_PATH/incoming'"
+          scp "${SSH_OPTS[@]}" -P "$SSH_PORT" dist/*.tar.gz scripts/deploy.sh "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/incoming/"
+          ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "PHP='$PHP_BINARY_PATH' bash '$DEPLOY_PATH/incoming/deploy.sh' '$DEPLOY_PATH' '$DEPLOY_PATH/incoming/$ARCHIVE' && rm -f '$DEPLOY_PATH/incoming/$ARCHIVE'"

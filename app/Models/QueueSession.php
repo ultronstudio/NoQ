@@ -17,18 +17,20 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property int $virtual_queue_id
- * @property int $opened_by_user_id
+ * @property int|null $opened_by_user_id
  * @property int|null $closed_by_user_id
  * @property QueueSessionStatus $status
  * @property int $next_number
  * @property Carbon $opened_at
  * @property Carbon|null $closed_at
+ * @property string|null $ticket_prefix
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read int|null $waiting_count Only set when eager-loaded via withCount('entries as waiting_count', ...).
+ * @property-read int|null $busy_count Only set when eager-loaded via withCount('entries as busy_count', ...).
  * @property-read int|null $called_count Only set when eager-loaded via withCount('entries as called_count', ...).
  */
-#[Fillable(['virtual_queue_id', 'opened_by_user_id', 'closed_by_user_id', 'status', 'next_number', 'opened_at', 'closed_at'])]
+#[Fillable(['virtual_queue_id', 'opened_by_user_id', 'closed_by_user_id', 'status', 'next_number', 'opened_at', 'closed_at', 'ticket_prefix'])]
 class QueueSession extends Model
 {
     /** @use HasFactory<QueueSessionFactory> */
@@ -77,5 +79,10 @@ class QueueSession extends Model
     public function entries(): HasMany
     {
         return $this->hasMany(QueueEntry::class);
+    }
+
+    public function ticketLabel(int $number): string
+    {
+        return $this->ticket_prefix === null ? "#{$number}" : $this->ticket_prefix.$number;
     }
 }

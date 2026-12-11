@@ -2,13 +2,42 @@
 
 namespace App\Enums;
 
+/**
+ * Waiting -> Called (expected to arrive) -> Serving -> Completed.
+ */
 enum QueueEntryStatus: string
 {
     case Waiting = 'waiting';
     case Called = 'called';
+    case Serving = 'serving';
     case Completed = 'completed';
     case Cancelled = 'cancelled';
     case NoShow = 'no_show';
+
+    /**
+     * One-word badge text.
+     */
+    public function label(): string
+    {
+        return match ($this) {
+            self::Waiting => 'Čeká',
+            self::Called => 'Přivolán',
+            self::Serving => 'Obsluhován',
+            self::Completed => 'Obsloužen',
+            self::Cancelled => 'Zrušen',
+            self::NoShow => 'Nepřišel',
+        };
+    }
+
+    /**
+     * Statuses that keep a service point busy.
+     *
+     * @return list<self>
+     */
+    public static function occupying(): array
+    {
+        return [self::Called, self::Serving];
+    }
 
     /**
      * Terminal statuses never allow a further transition.
@@ -27,8 +56,9 @@ enum QueueEntryStatus: string
     public function allowedTransitions(): array
     {
         return match ($this) {
-            self::Waiting => [self::Called, self::Cancelled, self::NoShow],
-            self::Called => [self::Completed, self::Cancelled, self::NoShow],
+            self::Waiting => [self::Called, self::Cancelled],
+            self::Called => [self::Serving, self::Cancelled, self::NoShow],
+            self::Serving => [self::Completed, self::Cancelled],
             self::Completed, self::Cancelled, self::NoShow => [],
         };
     }

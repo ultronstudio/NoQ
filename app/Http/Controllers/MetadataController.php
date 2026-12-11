@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Instance;
+use App\Support\BuildInfo;
 use App\Support\Metadata;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
@@ -13,7 +15,7 @@ class MetadataController extends Controller
     public function robots(Metadata $metadata): Response
     {
         $content = "User-agent: *\n";
-        $content .= config()->boolean('metadata.indexable')
+        $content .= $metadata->indexable()
             ? "Allow: /\n\nSitemap: ".$metadata->url('sitemap.xml')."\n"
             : "Disallow: /\n";
 
@@ -24,7 +26,7 @@ class MetadataController extends Controller
     {
         $urls = [];
 
-        if (config()->boolean('metadata.indexable')) {
+        if ($metadata->indexable()) {
             $settings = config()->array('metadata.sitemap');
 
             foreach (config()->array('metadata.public_routes') as $name) {
@@ -40,6 +42,14 @@ class MetadataController extends Controller
 
         return response()->view('metadata.sitemap', compact('urls'), 200, [
             'Content-Type' => 'application/xml; charset=UTF-8',
+        ]);
+    }
+
+    public function version(BuildInfo $build): JsonResponse
+    {
+        // Used by the deployment to verify which release is actually being served.
+        return response()->json(['instance' => Instance::current()->value] + $build->get(), 200, [
+            'Cache-Control' => 'no-store',
         ]);
     }
 

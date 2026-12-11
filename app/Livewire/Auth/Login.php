@@ -41,6 +41,9 @@ class Login extends Component
         ]);
 
         $key = Str::lower($this->email).'|'.request()->ip();
+        $password = $this->password;
+        // Never send the submitted password back in the Livewire snapshot.
+        $this->reset('password');
 
         if (RateLimiter::tooManyAttempts($key, 5)) {
             $seconds = RateLimiter::availableIn($key);
@@ -52,7 +55,8 @@ class Login extends Component
 
         if (! Auth::attempt([
             'email' => $this->email,
-            'password' => $this->password,
+            'password' => $password,
+            'deactivated_at' => null,
         ], $this->remember)) {
             RateLimiter::hit($key, 60);
 

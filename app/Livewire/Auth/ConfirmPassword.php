@@ -5,6 +5,7 @@ namespace App\Livewire\Auth;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
@@ -18,7 +19,20 @@ class ConfirmPassword extends Component
             'password' => ['required', 'string'],
         ]);
 
-        if (! Hash::check($this->password, auth()->user()->password)) {
+        $password = $this->password;
+        $this->reset('password');
+
+        $key = 'noq:confirm-password:'.auth()->id();
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw ValidationException::withMessages([
+                'password' => 'Příliš mnoho pokusů. Zkuste to za minutu.',
+            ]);
+        }
+
+        if (! Hash::check($password, auth()->user()->password)) {
+            RateLimiter::hit($key, 60);
+
             throw ValidationException::withMessages([
                 'password' => 'Zadané heslo není správné.',
             ]);

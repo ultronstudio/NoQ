@@ -2,15 +2,16 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\Users\UserAdministration;
+use App\Exceptions\UserAdministrationException;
 use App\Models\User;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
- * Grants or revokes the super admin flag. There is no self-service UI for
- * this: it is the highest privilege level in the app (see App\Models\User
- * and docs/domain-model.md), so it is bootstrapped from the command line
- * by whoever already has server access.
+ * Grants or revokes the super admin flag from the command line, for whoever
+ * already has server access. It keeps the same invariants as the web
+ * administration, including "never remove the last active super admin".
  */
 class ManageSuperAdmin extends Command
 {
@@ -24,9 +25,9 @@ class ManageSuperAdmin extends Command
      */
     protected $description = 'Grant or revoke the super admin flag for a user by email';
 
-    public function handle(): int
+    public function handle(UserAdministration $users): int
     {
-        $email = $this->argument('email');
+        $email = Str::lower((string) $this->argument('email'));
         $user = User::query()->where('email', $email)->first();
 
         if ($user === null) {
@@ -37,20 +38,13 @@ class ManageSuperAdmin extends Command
 
         $revoke = (bool) $this->option('revoke');
 
-        // Set directly rather than update(): is_super_admin is deliberately
-        // excluded from $fillable so it can never be mass-assigned from a
-        // request elsewhere in the app.
-        DB::transaction(function () use ($user, $revoke): void {
-            if (! $revoke) {
-                DB::table('installation_state')
-                    ->where('id', 1)
-                    ->whereNull('completed_at')
-                    ->update(['completed_at' => now()]);
-            }
+        try {
+            $users->setSuperAdmin($user, ! $revoke, actor: null);
+        } catch (UserAdministrationException $e) {
+            $this->error($e->getMessage());
 
-            $user->is_super_admin = ! $revoke;
-            $user->save();
-        }, 3);
+            return self::FAILURE;
+        }
 
         $this->info($revoke
             ? "Uživateli {$user->name} ({$user->email}) byla odebrána role super admina."

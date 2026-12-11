@@ -16,6 +16,9 @@
 </head>
 
 <body>
+    <div data-connection-warning hidden class="alert alert-warning text-center mb-0 rounded-0 py-2 small" role="status">
+        Nepodařilo se načíst aktuální stav. Zobrazené údaje nemusí být aktuální, zkoušíme to znovu.
+    </div>
     <div
         x-data="{ online: navigator.onLine }"
         x-on:online.window="online = true"
@@ -27,8 +30,10 @@
         role="status"
         aria-live="polite"
     >
-        Jste offline — změny se neuloží, dokud se připojení neobnoví.
+        Jste offline. Změny se neuloží, dokud se připojení neobnoví.
     </div>
+
+    <x-instance-banner />
 
     @include('components.navbar')
 

@@ -14,6 +14,8 @@
 </head>
 
 <body class="auth-page">
+    <x-instance-banner />
+
     <main class="auth-layout">
         <aside class="auth-side">
             <div class="auth-side__inner">
@@ -39,7 +41,7 @@
                     </a>
 
                     <span>
-                        &copy; {{ date('Y') }} <a href="https://petrvurm.cz?utm_source=noq" target="_blank"
+                        <i class="fa-regular fa-copyright" aria-hidden="true"></i> {{ date('Y') }} <a href="https://petrvurm.cz?utm_source=noq" target="_blank"
                             rel="noopener">Petr Vurm</a>
                     </span>
                 </div>

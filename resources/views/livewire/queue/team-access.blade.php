@@ -14,19 +14,18 @@
                         {{ $assignment->user->name }}
                     </div>
                     <div class="small text-body-secondary">
-                        {{ $assignment->user->email }} · {{ $assignment->role->label() }}
+                        {{ $assignment->user->email }}, {{ $assignment->role->label() }}
                         @if ($assignment->servicePoint)
-                            · {{ $assignment->servicePoint->name }}
+                            , {{ $assignment->servicePoint->name }}
                         @endif
                     </div>
                 </div>
 
-                <button type="button" class="btn btn-sm btn-outline-danger"
-                    wire:click="revoke({{ $assignment->id }})"
-                    wire:loading.attr="disabled"
-                    wire:target="revoke({{ $assignment->id }})">
-                    Odebrat
-                </button>
+                @can('delete', $assignment)
+                    <x-reason-button method="revoke" :args="[$assignment->id]" class="btn-sm btn-outline-danger"
+                        title="Odebrat přístup?" :text="'Uživatel '.$assignment->user->name.' přijde o tuto roli.'"
+                        :reasons="\App\Support\Reasons::ACCESS" confirm="Odebrat">Odebrat</x-reason-button>
+                @endcan
             </li>
         @empty
             <li class="list-group-item text-body-secondary">
@@ -35,14 +34,15 @@
         @endforelse
     </ul>
 
+    @unless ($archived)
     <div class="card-body">
         <form wire:submit.prevent="assign" class="row g-2 align-items-end">
             <div class="col-12 col-md">
-                <label class="form-label small mb-1">
+                <label class="form-label small mb-1" for="accessEmail">
                     E-mail uživatele
                 </label>
 
-                <input type="email" class="form-control form-control-sm"
+                <input type="email" id="accessEmail" class="form-control form-control-sm"
                     wire:model="email"
                     placeholder="osoba@example.com">
 
@@ -55,11 +55,11 @@
 
             @if ($canAssignSupervisor)
                 <div class="col-12 col-md-auto">
-                    <label class="form-label small mb-1">
+                    <label class="form-label small mb-1" for="accessRole">
                         Role
                     </label>
 
-                    <select class="form-select form-select-sm" wire:model.live="role">
+                    <select id="accessRole" class="form-select form-select-sm" wire:model.live="role">
                         <option value="{{ \App\Enums\Role::ServicePointWorker->value }}">
                             Pracovník přepážky
                         </option>
@@ -72,12 +72,12 @@
 
             @if ($role === \App\Enums\Role::ServicePointWorker->value)
                 <div class="col-12 col-md-auto">
-                    <label class="form-label small mb-1">
+                    <label class="form-label small mb-1" for="accessPoint">
                         Obslužné místo
                     </label>
 
-                    <select class="form-select form-select-sm" wire:model="servicePointId">
-                        <option value="">— vyberte —</option>
+                    <select id="accessPoint" class="form-select form-select-sm" wire:model="servicePointId">
+                        <option value="">Vyberte</option>
 
                         @foreach ($servicePoints as $servicePoint)
                             <option value="{{ $servicePoint->id }}">
@@ -103,4 +103,5 @@
             </div>
         </form>
     </div>
+    @endunless
 </div>

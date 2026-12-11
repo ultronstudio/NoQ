@@ -19,6 +19,7 @@ class MetadataTest extends TestCase
             'metadata.name' => 'Test NoQ',
             'metadata.description' => 'Testovací popis front.',
             'metadata.indexable' => true,
+            'noq.instance' => 'production',
             'metadata.pwa_enabled' => true,
         ]);
     }

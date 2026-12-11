@@ -131,7 +131,7 @@ class TeamAccessComponentTest extends TestCase
         $this->actingAs($owner);
 
         Livewire::test(TeamAccess::class, ['virtualQueue' => $virtualQueue])
-            ->call('revoke', $assignment->id)
+            ->call('revoke', $assignment->id, 'Změna směny')
             ->assertDispatched('toast', variant: 'success');
 
         $this->assertDatabaseMissing('role_assignments', ['id' => $assignment->id]);

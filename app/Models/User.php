@@ -21,6 +21,8 @@ use Illuminate\Support\Str;
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property bool $is_super_admin
+ * @property Carbon|null $deactivated_at
+ * @property bool $must_change_password
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -46,7 +48,14 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_super_admin' => 'boolean',
+            'deactivated_at' => 'datetime',
+            'must_change_password' => 'boolean',
         ];
+    }
+
+    public function isActive(): bool
+    {
+        return $this->deactivated_at === null;
     }
 
     /**
@@ -126,7 +135,7 @@ class User extends Authenticatable
     public function operableServicePointIdsFor(VirtualQueue $virtualQueue): array
     {
         if ($this->isSupervisorOf($virtualQueue)) {
-            return array_values($virtualQueue->servicePoints()->pluck('id')->map(fn ($id) => (int) $id)->all());
+            return array_values($virtualQueue->servicePoints()->whereNull('archived_at')->pluck('id')->map(fn ($id) => (int) $id)->all());
         }
 
         return array_values($this->roleAssignments()
@@ -139,7 +148,9 @@ class User extends Authenticatable
 
     public function canViewQueue(VirtualQueue $virtualQueue): bool
     {
-        return $this->isSupervisorOf($virtualQueue) || $this->operableServicePointIdsFor($virtualQueue) !== [];
+        // Any assignment counts, so a worker keeps read access while their point is archived.
+        return $this->isSupervisorOf($virtualQueue)
+            || $this->roleAssignments()->where('virtual_queue_id', $virtualQueue->id)->exists();
     }
 
     public function canOperateServicePoint(ServicePoint $servicePoint): bool

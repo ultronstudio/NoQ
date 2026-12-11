@@ -5,7 +5,9 @@ namespace App\Livewire\Auth;
 use App\Enums\QueueEntryStatus;
 use App\Models\QueueEntry;
 use App\Models\VirtualQueue;
+use App\Support\Czech;
 use Illuminate\Contracts\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Throwable;
 
@@ -18,13 +20,16 @@ class TimeWelcome extends Component
      */
     private const SUBTITLE_MEMORY = 25;
 
+    #[Locked]
     public string $title;
 
+    #[Locked]
     public string $subtitle;
 
     /**
      * @var list<string>
      */
+    #[Locked]
     public array $recentSubtitles = [];
 
     public function mount(): void
@@ -243,7 +248,7 @@ class TimeWelcome extends Component
                 ? 'V jedné z aktivních front '.$this->waitingPeopleClause($stats['randomQueueWaitingCount']).'. Ostatní to nechávají být.'
                 : null,
             fn (array $stats): ?string => $stats['totalQueuesCount'] !== null
-                ? 'V systému celkem existuje '.$this->totalQueuesPhrase($stats['totalQueuesCount']).'. Některé právě žijí, jiné jen tak postávají.'
+                ? 'V systému celkem '.Czech::form($stats['totalQueuesCount'], 'existuje', 'existují', 'existuje').' '.$this->totalQueuesPhrase($stats['totalQueuesCount']).'. Některé právě žijí, jiné jen tak postávají.'
                 : null,
             fn (array $stats): ?string => $stats['waitingCount'] !== null
                 ? ucfirst($this->waitingVisitorsPhrase($stats['waitingCount'])).'. Trpělivost zatím nikdo nezměřil.'
@@ -417,11 +422,7 @@ class TimeWelcome extends Component
      */
     private function waitingPeopleClause(int $n): string
     {
-        return match (true) {
-            $n === 1 => 'čeká 1 člověk',
-            $n >= 2 && $n <= 4 => "čekají {$n} lidé",
-            default => "čeká {$n} lidí",
-        };
+        return Czech::form($n, 'čeká', 'čekají', 'čeká').' '.Czech::count($n, 'člověk', 'lidé', 'lidí');
     }
 
     /**
@@ -429,11 +430,7 @@ class TimeWelcome extends Component
      */
     private function waitingVisitorsPhrase(int $n): string
     {
-        return match (true) {
-            $n === 1 => '1 čekající návštěvník',
-            $n >= 2 && $n <= 4 => "{$n} čekající návštěvníci",
-            default => "{$n} čekajících návštěvníků",
-        };
+        return Czech::count($n, 'čekající návštěvník', 'čekající návštěvníci', 'čekajících návštěvníků');
     }
 
     /**
@@ -441,11 +438,7 @@ class TimeWelcome extends Component
      */
     private function activeQueuesPhrase(int $n): string
     {
-        return match (true) {
-            $n === 1 => '1 aktivní fronta',
-            $n >= 2 && $n <= 4 => "{$n} aktivní fronty",
-            default => "{$n} aktivních front",
-        };
+        return Czech::count($n, 'aktivní fronta', 'aktivní fronty', 'aktivních front');
     }
 
     /**
@@ -453,11 +446,7 @@ class TimeWelcome extends Component
      */
     private function totalQueuesPhrase(int $n): string
     {
-        return match (true) {
-            $n === 1 => '1 fronta',
-            $n >= 2 && $n <= 4 => "{$n} fronty",
-            default => "{$n} front",
-        };
+        return Czech::count($n, 'fronta', 'fronty', 'front');
     }
 
     /**
@@ -465,11 +454,8 @@ class TimeWelcome extends Component
      */
     private function servedTodayClause(int $n): string
     {
-        return match (true) {
-            $n === 1 => 'byl odbaven 1 návštěvník',
-            $n >= 2 && $n <= 4 => "byli odbaveni {$n} návštěvníci",
-            default => "bylo odbaveno {$n} návštěvníků",
-        };
+        return Czech::form($n, 'byl odbaven', 'byli odbaveni', 'bylo odbaveno').' '
+            .Czech::count($n, 'návštěvník', 'návštěvníci', 'návštěvníků');
     }
 
     public function render(): View
