@@ -79,7 +79,7 @@ export default async function (t) {
     setGroup('uživatelé');
 
     await step('správce pozve pět účtů a dostane jednorázové odkazy', async () => {
-        await admin.goto('/users');
+        await admin.goto('/platform/users');
         for (const [key, [name, email]] of Object.entries(people)) {
             await admin.fill('input[aria-label="Jméno"]', name);
             await admin.fill('input[aria-label="E-mail"]', email);
@@ -97,7 +97,7 @@ export default async function (t) {
     });
 
     await step('vyhledávání a filtry', async () => {
-        await admin.goto('/users');
+        await admin.goto('/platform/users');
         await admin.fill('input[aria-label="Hledat uživatele"]', 'druh');
         await admin.gone('Pavel První');
         await admin.see('Dana Druhá');
@@ -110,15 +110,15 @@ export default async function (t) {
     });
 
     await step('úprava a odstranění nepoužitého účtu s důvodem', async () => {
-        await admin.goto('/users');
+        await admin.goto('/platform/users');
         await admin.click('Spravovat', 'Zbytečný Účet');
-        await admin.waitFor(`/\\/users\\/\\d+$/.test(location.pathname)`);
+        await admin.waitFor(`/\\/platform\\/users\\/\\d+$/.test(location.pathname)`);
         await admin.fill('#name', 'Přejmenovaný Účet');
         await admin.click('Uložit');
         await admin.toast('Údaje byly uloženy');
         await admin.click('Odstranit účet');
         await admin.reason('Vytvořeno omylem');
-        await admin.waitFor(`location.pathname === '/users'`);
+        await admin.waitFor(`location.pathname === '/platform/users'`);
         await admin.gone('Přejmenovaný Účet');
     });
 
@@ -283,7 +283,7 @@ export default async function (t) {
             const status = await w1.js(`fetch(${JSON.stringify(queuePath + path)}, { redirect: 'manual' }).then((r) => r.status)`);
             expect(status === 403, `${path} vrací ${status}`);
         }
-        expect(await w1.js(`fetch('/users').then((r) => r.status)`) === 403, '/users není 403');
+        expect(await w1.js(`fetch('/platform/users').then((r) => r.status)`) === 403, '/platform/users není 403');
     });
 
     await step('podvržené volání z konzole prohlížeče skončí upozorněním', async () => {
@@ -467,7 +467,7 @@ export default async function (t) {
 
     // ------------------------------------------------------------------ access
     setGroup('oprávnění');
-    const userPath = (email) => `/users/${sql('select id from users where email = ?', email)[0].id}`;
+    const userPath = (email) => `/platform/users/${sql('select id from users where email = ?', email)[0].id}`;
 
     await step('odebrání role se projeví v už otevřené stránce vedoucího', async () => {
         await lead.goto(queuePath);
@@ -707,6 +707,84 @@ export default async function (t) {
         expect(await admin.path() === '/login', 'dashboard po odhlášení dostupný');
     });
 
+    // ----------------------------------------------------------- organizations
+    setGroup('organizace');
+    const second = await Actor.create('org2-admin', app);
+    let secondPath;
+
+    await step('platforma založí druhou organizaci a pozve jejího správce', async () => {
+        await admin.goto('/dashboard');
+        if (await admin.path() === '/login') await admin.login('spravce@noq.example', PASSWORD);
+        await admin.waitFor(`location.pathname === '/dashboard'`);
+        await admin.goto('/platform');
+        await admin.see('Výchozí organizace');
+        await admin.fill('input[aria-label="Název organizace"]', 'Druhá firma');
+        await admin.click('Založit');
+        await admin.waitFor(`location.pathname.startsWith('/platform/organizations/')`);
+        secondPath = await admin.path();
+        await admin.fill('input[aria-label="Jméno správce"]', 'Nora Nová');
+        await admin.fill('input[aria-label="E-mail správce"]', 'nora@druha.example');
+        await admin.click('Přidat správce');
+        await choosePassword(second, await shownLink(), NEW_PASSWORD);
+        await second.login('nora@druha.example', NEW_PASSWORD);
+        await second.waitFor(`location.pathname === '/dashboard'`);
+    });
+
+    await step('správce druhé organizace nevidí nic z první', async () => {
+        await second.see('Druhá firma');
+        await second.gone('Studijní oddělení');
+        const status = (path) => second.js(`fetch(${JSON.stringify(path)}, { redirect: 'manual' }).then((r) => r.status)`);
+        expect(await status(queuePath) === 404, 'cizí fronta není 404');
+        expect(await status(`${queuePath}/access`) === 404, 'cizí přístupy nejsou 404');
+        expect(await status('/platform') === 403, '/platform není 403');
+        await second.goto('/organization/members');
+        await second.see('nora@druha.example');
+        await second.gone(people.owner[1]);
+        await second.goto('/audit-log');
+        await second.gone('Studijní oddělení');
+    });
+
+    await step('vstup správce platformy je viditelný a zapsaný', async () => {
+        await admin.goto(secondPath);
+        await admin.click('Vstoupit do organizace');
+        await admin.reason('Řešení technické závady');
+        await admin.waitFor(`location.pathname === '/dashboard'`);
+        await admin.see('Jako správce platformy pracujete v organizaci Druhá firma');
+        await admin.gone('Studijní oddělení');
+        await admin.click('Ukončit podporu');
+        await admin.waitFor(`location.pathname === '/platform'`);
+        await second.goto('/audit-log');
+        await second.see('Vstup správce platformy');
+    });
+
+    await step('člen dvou organizací mezi nimi přepíná', async () => {
+        await admin.goto(secondPath);
+        await admin.fill('input[aria-label="E-mail správce"]', 'spravce@noq.example');
+        await admin.click('Přidat správce');
+        await admin.see('je správcem organizace');
+        await admin.goto('/dashboard');
+        await admin.click('Přepnout organizaci');
+        await admin.click('Druhá firma');
+        await admin.waitFor(`document.querySelector('[aria-label="Přepnout organizaci"]')?.textContent.trim() === 'Druhá firma'`);
+        await admin.gone('Studijní oddělení');
+    });
+
+    await step('pozastavená organizace to řekne návštěvníkům a po obnovení funguje', async () => {
+        await admin.goto('/platform');
+        await admin.click('Výchozí organizace');
+        await admin.waitFor(`location.pathname.startsWith('/platform/organizations/')`);
+        await admin.click('Pozastavit');
+        await admin.reason('Technická údržba');
+        await admin.see('Pozastavená');
+        const visitor = await Actor.create('visitor-suspended', app, { width: 390, height: 844 });
+        await visitor.goto(publicPath);
+        await visitor.see('Provoz této organizace je dočasně pozastavený');
+        await admin.click('Aktivovat');
+        await admin.see('Aktivní');
+        await visitor.goto(publicPath);
+        await visitor.gone('Provoz této organizace je dočasně pozastavený');
+    });
+
     await app.stop();
 
     // -------------------------------------------------------------------- demo
@@ -765,7 +843,7 @@ export default async function (t) {
     });
 
     await step('demo účty nelze měnit', async () => {
-        await guest.goto('/users');
+        await guest.goto('/platform/users');
         await guest.click('Spravovat', 'Demo vlastník fronty');
         await guest.see('Demonstrační účet nelze měnit');
         for (const label of ['Uložit', 'Resetovat heslo', 'Deaktivovat účet', 'Odstranit účet']) {
