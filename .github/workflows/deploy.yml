@@ -26,6 +26,7 @@ jobs:
   deploy:
     needs: tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: ${{ inputs.target || (github.ref_name == 'main' && 'demo' || 'staging') }}
     concurrency:
       group: deploy-${{ inputs.target || (github.ref_name == 'main' && 'demo' || 'staging') }}
@@ -50,30 +51,12 @@ jobs:
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout code
+      # Exactly the archive the tests of this run built and verified; nothing is rebuilt.
+      - name: Download the verified release
         if: steps.gate.outputs.go == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Setup PHP
-        if: steps.gate.outputs.go == 'true'
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
-        with:
-          php-version: '8.3'
-          tools: composer:v2
-          coverage: none
-
-      - name: Setup Node
-        if: steps.gate.outputs.go == 'true'
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-
-      - name: Build release
-        if: steps.gate.outputs.go == 'true'
-        run: scripts/build-release.sh
+          name: noq-release
 
       - name: Upload and activate
         if: steps.gate.outputs.go == 'true'
@@ -86,12 +69,14 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           PHP_BINARY_PATH: ${{ vars.PHP_BINARY || 'php' }}
         run: |
+          (cd dist && sha256sum -c noq-*.tar.gz.sha256)
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ARCHIVE="$(basename dist/*.tar.gz)"
-          SSH_OPTS=(-i ~/.ssh/deploy -o StrictHostKeyChecking=yes)
+          ARCHIVE="$(basename dist/noq-*.tar.gz)"
+          SSH_OPTS=(-i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o ServerAliveInterval=30)
           ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$DEPLOY_PATH/incoming'"
-          scp "${SSH_OPTS[@]}" -P "$SSH_PORT" dist/*.tar.gz scripts/deploy.sh "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/incoming/"
+          scp "${SSH_OPTS[@]}" -P "$SSH_PORT" dist/noq-*.tar.gz scripts/deploy.sh "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/incoming/"
+          # The upload is removed whether or not the deployment succeeds.
           ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-            "PHP='$PHP_BINARY_PATH' bash '$DEPLOY_PATH/incoming/deploy.sh' '$DEPLOY_PATH' '$DEPLOY_PATH/incoming/$ARCHIVE' && rm -f '$DEPLOY_PATH/incoming/$ARCHIVE'"
+            "PHP='$PHP_BINARY_PATH' bash '$DEPLOY_PATH/incoming/deploy.sh' '$DEPLOY_PATH' '$DEPLOY_PATH/incoming/$ARCHIVE'; status=\$?; rm -f '$DEPLOY_PATH/incoming/$ARCHIVE'; exit \$status"
